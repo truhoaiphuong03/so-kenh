@@ -24,5 +24,10 @@ Viết bài thử trước, thấy hỏng, rồi mới sửa:
 
 Sửa theo đọc mã, chưa có bài thử tự động: tìm thư mục Drive theo nhãn ẩn thay vì tên; ghi tệp chìa khoá an toàn khi tắt ngang; chờ OTP không dừng ở số lạ và chịu được mạng chập chờn.
 
-Còn nợ cho Bước 1: đang đồng bộ thì app phải đợi mạng (giữ khoá kho); nhật ký giữ mật khẩu cũ mãi nên cần cách dọn; chưa giới hạn đồng hồ máy bị đặt sai về tương lai.
-Ba thư viện `zbus_names`, `zvariant`, `zvariant_derive` ngừng bảo trì: chỉ dùng cho Linux, không vào app Mac/Windows (cần kiểm lại bằng `cargo tree`).
+Lần 3 (cùng ngày), có bài thử (`loi/tests/may_chu_gia.rs`):
+- Đang chờ mạng để đồng bộ thì app vẫn đọc, ghi được.
+- Phần Drive chạy với máy chủ giả: nhiều trang, đổi tên thư mục, xoá thư mục. Phần Hotmail: mã nằm trong Thư rác, mạng lỗi 429, token sai. Máy chủ giả không thay được tài khoản thật.
+- Lần chờ OTP sau không trả lại mã cũ; app hiện giờ nhận. Cảnh báo khi đồng hồ máy lệch quá 2 phút so với Google.
+
+Còn nợ cho Bước 1: nhật ký giữ mật khẩu cũ mãi. Muốn dọn phải xoá cả gói cũ trên Drive sau khi mọi máy đã nhận; Owner chốt giữ bao lâu.
+Ba thư viện `zbus_names`, `zvariant`, `zvariant_derive` ngừng bảo trì: chỉ dùng cho Linux, không vào app Mac/Windows (đã kiểm bằng `cargo tree`).

@@ -143,25 +143,16 @@ impl Kho {
         Ok(n)
     }
 
-    /// Trả về (số gói gửi, số thay đổi nhận). Gói hỏng không chặn gói lành, nhưng vẫn báo lỗi ở cuối.
-    pub fn dong_bo(&mut self, xa: &dyn KhoXa) -> Result<(usize, usize)> {
-        let ten_xa = xa.liet_ke()?;
+    pub fn dong_bo(&mut self, xa: &dyn KhoXa) -> Result<(usize, usize)> { dong_bo_voi(xa, &mut |f| f(self)) }
+
+    /// Từ danh sách tên trên kho xa: (gói cần gửi, tên gói cần tải).
+    fn chuan_bi(&mut self, ten_xa: &[String]) -> Result<(Vec<(String, Vec<u8>)>, Vec<String>)> {
         self.bu_goi_mat(&ten_xa.iter().map(String::as_str).collect())?;
         self.dong_goi()?;
-        let cho: Vec<(String, Vec<u8>)> = self.db.prepare("SELECT ten,du_lieu FROM goi_gui ORDER BY ten")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
-        for (ten, d) in &cho {
-            xa.dang(ten, d)?;
-            self.db.execute("DELETE FROM goi_gui WHERE ten=?1", [ten])?;
-        }
+        let cho = self.db.prepare("SELECT ten,du_lieu FROM goi_gui ORDER BY ten")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
         let da = self.goi_da_biet()?;
-        let (mut nhan, mut hong) = (0, vec![]);
         // Không bỏ qua gói mang tên máy này: sau khi khôi phục bản sao lưu, đó là phần cần lấy lại.
-        for ten in ten_xa.iter().filter(|t| t.ends_with(".goi") && !da.contains(*t)) {
-            let d = xa.tai(ten)?;
-            match self.nhan_goi(ten, &d) { Ok(n) => nhan += n, Err(e) => hong.push(format!("{e:#}")) }
-        }
-        ensure!(hong.is_empty(), "{} gói không đọc được (các gói khác đã nhận): {}", hong.len(), hong[0]);
-        Ok((cho.len(), nhan))
+        Ok((cho, ten_xa.iter().filter(|t| t.ends_with(".goi") && !da.contains(*t)).cloned().collect()))
     }
 
     fn goi_da_biet(&self) -> Result<HashSet<String>> {
@@ -179,4 +170,26 @@ impl Kho {
         tx.commit()?;
         Ok(())
     }
+}
+
+type Viec<'a> = &'a mut dyn FnMut(&mut Kho) -> Result<()>;
+
+/// Đồng bộ mà chỉ chạm vào kho qua `voi`, từng lúc ngắn; lúc chờ mạng thì app vẫn đọc, ghi được.
+/// Trả về (số gói gửi, số thay đổi nhận). Gói hỏng không chặn gói lành, nhưng vẫn báo lỗi ở cuối.
+/// Mỗi lúc chỉ được chạy một lượt cho một kho.
+pub fn dong_bo_voi(xa: &dyn KhoXa, voi: &mut dyn FnMut(Viec) -> Result<()>) -> Result<(usize, usize)> {
+    let ten_xa = xa.liet_ke()?;
+    let (mut gui, mut tai) = (vec![], vec![]);
+    voi(&mut |k| { (gui, tai) = k.chuan_bi(&ten_xa)?; Ok(()) })?;
+    for (ten, d) in &gui {
+        xa.dang(ten, d)?;
+        voi(&mut |k| { k.db.execute("DELETE FROM goi_gui WHERE ten=?1", [ten])?; Ok(()) })?;
+    }
+    let (mut nhan, mut hong) = (0, vec![]);
+    for ten in &tai {
+        let d = xa.tai(ten)?;
+        voi(&mut |k| { match k.nhan_goi(ten, &d) { Ok(n) => nhan += n, Err(e) => hong.push(format!("{e:#}")) } Ok(()) })?;
+    }
+    ensure!(hong.is_empty(), "{} gói không đọc được (các gói khác đã nhận): {}", hong.len(), hong[0]);
+    Ok((gui.len(), nhan))
 }

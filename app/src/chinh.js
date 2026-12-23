@@ -29,6 +29,6 @@ nut("cho", "r4", async () => {
   const ds = await goi("cho_ma", { mail: $("mail").value, giay: 300 });
   if (!ds.length) return "Hết giờ, chưa thấy mã";
   if (ds[0].chac) $("r4").className = "ma";
-  return ds.map((u) => `${u.ma}  ${u.nguoi_gui}`).join("\n");
+  return ds.map((u) => `${u.ma}  ${u.nguoi_gui}  ${new Date(u.luc).toLocaleTimeString("vi")}`).join("\n");
 });
 lamMoi();

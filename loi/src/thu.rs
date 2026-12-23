@@ -3,13 +3,13 @@ use crate::dang_nhap::{loi_http, may_khach};
 use anyhow::{Context, Result};
 use regex::Regex;
 use serde::Serialize;
-use std::sync::LazyLock;
+use std::{sync::LazyLock, time::{Duration, Instant}};
 
 pub struct Thu { pub nguoi_gui: String, pub tieu_de: String, pub noi_dung: String, pub luc: String }
 #[derive(Serialize, Clone, Debug)]
 pub struct UngVien { pub ma: String, pub nguoi_gui: String, pub tieu_de: String, pub luc: String, pub chac: bool }
 
-const GRAPH: &str = "https://graph.microsoft.com/v1.0";
+pub const GRAPH: &str = "https://graph.microsoft.com/v1.0";
 
 pub fn dia_chi(token: &str) -> Result<String> {
     let v: serde_json::Value = may_khach().get(&format!("{GRAPH}/me")).set("Authorization", &format!("Bearer {token}")).call().map_err(|e| loi_http("Đọc tài khoản", e))?.into_json()?;
@@ -17,10 +17,10 @@ pub fn dia_chi(token: &str) -> Result<String> {
 }
 
 /// Thư mới từ `tu_luc` (ISO 8601, UTC) ở Hộp thư đến và Thư rác.
-pub fn thu_moi(token: &str, tu_luc: &str) -> Result<Vec<Thu>> {
+pub fn thu_moi(goc: &str, token: &str, tu_luc: &str) -> Result<Vec<Thu>> {
     let mut ra = vec![];
     for muc in ["inbox", "junkemail"] {
-        let v: serde_json::Value = may_khach().get(&format!("{GRAPH}/me/mailFolders/{muc}/messages"))
+        let v: serde_json::Value = may_khach().get(&format!("{goc}/me/mailFolders/{muc}/messages"))
             .set("Authorization", &format!("Bearer {token}")).set("Prefer", "outlook.body-content-type=\"text\"")
             .query("$filter", &format!("receivedDateTime ge {tu_luc}")).query("$orderby", "receivedDateTime desc")
             .query("$top", "10").query("$select", "subject,from,receivedDateTime,body")
@@ -58,4 +58,19 @@ pub fn loc_ma(t: &Thu) -> Vec<UngVien> {
     let mot = ds.iter().filter(|x| x.1).count() == 1;
     ds.sort_by_key(|x| !x.1);
     ds.into_iter().map(|(ma, gan)| UngVien { ma, chac: gan && mot, nguoi_gui: t.nguoi_gui.clone(), tieu_de: t.tieu_de.clone(), luc: t.luc.clone() }).collect()
+}
+
+/// Chỉ dừng sớm khi chắc là mã; số lạ trong thư khác không được chặn việc chờ. Mạng chập chờn thì thử tiếp.
+/// `bo_qua` = mã đã đưa ra lần trước, để lần chờ sau không trả lại mã cũ.
+pub fn cho(mut lay: impl FnMut() -> Result<Vec<Thu>>, bo_qua: impl Fn(&UngVien) -> bool, het: Instant, mut nghi: impl FnMut(Duration)) -> Result<Vec<UngVien>> {
+    let (mut ds, mut loi_lien) = (vec![], 0);
+    loop {
+        match lay() {
+            Ok(v) => { loi_lien = 0; ds = v.iter().flat_map(loc_ma).filter(|u| !bo_qua(u)).collect(); }
+            Err(e) => { loi_lien += 1; if loi_lien >= 4 { return Err(e); } }
+        }
+        ds.sort_by_key(|u: &UngVien| !u.chac);
+        if ds.first().is_some_and(|u| u.chac) || Instant::now() >= het { return Ok(ds); }
+        nghi(Duration::from_secs(if loi_lien > 0 { 10 } else { 3 }));
+    }
 }

@@ -1,14 +1,14 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use anyhow::{anyhow, Context, Result};
-use loi::{dang_nhap as dn, drive::Drive, ket::ChiaKhoa, kho::{Kho, KhoXa}, thu};
+use loi::{dang_nhap as dn, drive::Drive, ket::ChiaKhoa, kho::{dong_bo_voi, Kho, KhoXa}, thu};
 use serde_json::{json, Value};
-use std::{path::PathBuf, sync::Mutex, time::{Duration, Instant}};
+use std::{collections::HashSet, path::PathBuf, sync::Mutex, time::{Duration, Instant}};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_updater::UpdaterExt;
 
 #[derive(Default)]
-struct May { kho: Mutex<Option<Kho>>, google: Mutex<Option<Google>> }
+struct May { kho: Mutex<Option<Kho>>, google: Mutex<Option<Google>>, dang_dong_bo: Mutex<()>, da_dua: Mutex<HashSet<String>> }
 #[derive(Clone)]
 struct Google { id: String, bi_mat: String, lam_moi: String }
 type Kq<T> = std::result::Result<T, String>;
@@ -108,13 +108,16 @@ fn lay_tu_drive(a: AppHandle, m: State<May>, mat_khau: String) -> Kq<String> {
 }
 
 fn dong_bo_lam(a: &AppHandle, m: &May) -> Result<String> {
+    let _mot_luot = m.dang_dong_bo.try_lock().map_err(|_| anyhow!("đang đồng bộ rồi"))?;
     let d = mo_drive(m)?;
     let cua_may = std::fs::read(thu_muc(a)?.join(TEP_KHOA))?;
     if d.liet_ke()?.iter().any(|t| t == TEP_KHOA) {
         anyhow::ensure!(d.tai(TEP_KHOA)? == cua_may, "Drive đang giữ một kho khác với kho trên máy này");
     } else { d.dang(TEP_KHOA, &cua_may)?; }
-    let (g, n) = voi_kho(m, |k| k.dong_bo(&d))?;
-    Ok(format!("Đã gửi {g} gói, nhận {n} thay đổi"))
+    let (g, n) = dong_bo_voi(&d, &mut |f| voi_kho(m, f))?;
+    let lech = d.lech_gio();
+    let nhac = if lech.abs() > 120 { format!("\nĐồng hồ máy này lệch {} phút, hãy bật tự chỉnh giờ.", lech / 60) } else { String::new() };
+    Ok(format!("Đã gửi {g} gói, nhận {n} thay đổi{nhac}"))
 }
 #[tauri::command(async)]
 fn dong_bo(a: AppHandle, m: State<May>) -> Kq<String> { loi(dong_bo_lam(&a, &m)) }
@@ -149,17 +152,10 @@ fn cho_ma(m: State<May>, mail: String, giay: u64) -> Kq<Vec<thu::UngVien>> {
         if let Some(r) = &t.lam_moi { voi_kho(&m, |k| k.ghi_cuc_bo(&khoa, &json!([goc, r]).to_string()))?; }
         let tu = (time::OffsetDateTime::now_utc() - time::Duration::minutes(2)).replace_nanosecond(0)?.format(&time::format_description::well_known::Rfc3339)?;
         let het = Instant::now() + Duration::from_secs(giay.min(300));
-        // Chỉ dừng sớm khi chắc là mã; số lạ trong thư khác không được chặn việc chờ. Mạng chập chờn thì thử tiếp.
-        let (mut ds, mut loi_lien) = (vec![], 0);
-        loop {
-            match thu::thu_moi(&t.truy_cap, &tu) {
-                Ok(v) => { loi_lien = 0; ds = v.iter().flat_map(thu::loc_ma).collect(); }
-                Err(e) => { loi_lien += 1; if loi_lien >= 4 { return Err(e); } }
-            }
-            ds.sort_by_key(|u| !u.chac);
-            if ds.first().is_some_and(|u| u.chac) || Instant::now() >= het { return Ok(ds); }
-            std::thread::sleep(Duration::from_secs(if loi_lien > 0 { 10 } else { 3 }));
-        }
+        let ten = |u: &thu::UngVien| format!("{mail}|{}|{}", u.ma, u.luc);
+        let ds = thu::cho(|| thu::thu_moi(thu::GRAPH, &t.truy_cap, &tu), |u| m.da_dua.lock().unwrap().contains(&ten(u)), het, std::thread::sleep)?;
+        m.da_dua.lock().unwrap().extend(ds.iter().filter(|u| u.chac).map(ten));
+        Ok(ds)
     })())
 }
 
