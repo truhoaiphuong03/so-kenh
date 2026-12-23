@@ -8,3 +8,4 @@
 - `npx tauri build` cần FSEvents nên không chạy trong hộp cát của AI; chạy ở Terminal hoặc GitHub Actions.
 - Không ghi mật khẩu, token, mã OTP, nội dung thư ra log hay git. Khoá ký cập nhật không vào git.
 - Không push, không phát hành khi Owner chưa bảo.
+- Phần tự tách danh sách ở `app/src/tach.ts`; sửa xong phải chạy `npm run thu` trong `app/` (10 kiểu danh sách). Không bao giờ lưu token của người bán.
