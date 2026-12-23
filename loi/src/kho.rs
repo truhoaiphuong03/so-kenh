@@ -70,6 +70,8 @@ struct Goi { phien_ban: u32, thay_doi: Vec<ThayDoi> }
 fn bay_gio() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as u64 }
 
 impl Kho {
+    /// Chỉ dùng để cất vào kho mật khẩu của hệ điều hành.
+    pub fn khoa(&self) -> &Khoa { &self.khoa }
     pub fn mo(tep: &Path, khoa: Khoa) -> Result<Self> { Self::mo_voi(tep, khoa, NANG_CAP) }
     /// `buoc` tách ra để kiểm thử nâng cấp cấu trúc.
     pub fn mo_voi(tep: &Path, khoa: Khoa, buoc: &[&str]) -> Result<Self> {

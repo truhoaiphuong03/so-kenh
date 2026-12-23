@@ -1,7 +1,7 @@
 // Mọi lệnh gọi xuống lõi Rust nằm ở đây.
 export type Loai = "tk" | "mail" | "may" | "ip";
 export type BanGhi = { id: string; loai: Loai | "cai_dat" | "thiet_bi"; o: Record<string, string>; co: string[]; trung: string[]; xoa: boolean; ket_noi: boolean; sua_luc: number };
-export type TrangThai = { phien_ban: string; co_kho: boolean; dang_mo: boolean; google: boolean; thiet_bi: string | null };
+export type TrangThai = { phien_ban: string; co_kho: boolean; dang_mo: boolean; google: boolean; thiet_bi: string | null; nho: boolean; tu_mo: boolean };
 export type DongLichSu = { hlc: string; id: string; o: string; gia_tri: string | null; bi_mat: boolean; may: string; luc: number };
 export type UngVien = { ma: string; nguoi_gui: string; tieu_de: string; luc: string; chac: boolean };
 export type SaoLuu = { ten: string; luc: number; co: number };
@@ -22,7 +22,9 @@ export const lenh = {
   trangThai: () => goi<TrangThai>("trang_thai"),
   taoKho: (matKhau: string) => goi<string>("tao_kho", { matKhau }),
   moKho: (matKhau: string, bangMa: boolean) => goi<void>("mo_kho", { matKhau, bangMa }),
-  khoaKho: () => goi<void>("khoa_kho"),
+  moNho: () => goi<void>("mo_nho"),
+  datNho: (bat: boolean) => goi<void>("dat_nho", { bat }),
+  khoaKho: (tay: boolean) => goi<void>("khoa_kho", { tay }),
   layTuDrive: (matKhau: string) => goi<string>("lay_tu_drive", { matKhau }),
   noiGoogle: (id: string, biMat: string) => goi<void>("noi_google", { id, biMat }),
   dongBo: () => goi<string>("dong_bo"),

@@ -6,3 +6,4 @@ pub mod kho;
 pub mod ma2fa;
 pub mod so;
 pub mod thu;
+pub mod nho;

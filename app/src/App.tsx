@@ -13,11 +13,19 @@ import { Nhap } from "./man/Nhap";
 
 export function App() {
   const [tt, setTT] = useState<TrangThai | null>(null), [loi, setLoi] = useState("");
+  const [nhoHong, setNhoHong] = useState(false), daMo = useRef(false);
   const napTT = useCallback(() => lenh.trangThai().then(setTT, (e) => setLoi(chuLoi(e))), []);
-  useEffect(() => { void napTT(); }, [napTT]);
+  // Mở app thì tự mở sổ nếu máy đã nhớ; chỉ thử một lần, hỏng thì hỏi mật khẩu chính.
+  useEffect(() => {
+    if (daMo.current) return; daMo.current = true;
+    void (async () => {
+      try { const t = await lenh.trangThai(); if (t.co_kho && !t.dang_mo && t.tu_mo) await lenh.moNho().catch(() => setNhoHong(true)); } catch { /* napTT báo lỗi */ }
+      await napTT();
+    })();
+  }, [napTT]);
   if (loi) return <div className="cua"><main><h1>Không mở được app</h1><p className="do">{loi}</p></main></div>;
   if (!tt) return null;
-  return tt.dang_mo ? <TrongSo tt={tt} napTT={napTT} /> : <Cua key={String(tt.co_kho)} tt={tt} xong={napTT} />;
+  return tt.dang_mo ? <TrongSo tt={tt} napTT={napTT} /> : <Cua key={String(tt.co_kho)} tt={tt} nhoHong={nhoHong} xong={() => { setNhoHong(false); void napTT(); }} />;
 }
 
 const MUC: [Trang, string][] = [["tong_quan", "Tổng quan"], ["tk", "TikTok"], ["mail", "Mail"], ["may_ip", "Máy và IP"], ["otp", "Lấy mã"], ["lich_su", "Lịch sử"], ["cai_dat", "Cài đặt"]];
@@ -53,14 +61,14 @@ function TrongSo({ tt, napTT }: { tt: TrangThai; napTT: () => Promise<void> }) {
   const kiemBan = useCallback(async () => { try { const b = await lenh.kiemCapNhat(); setBanMoi(b); if (b && daHien.current !== b.ban && !document.querySelector("dialog[open]")) { daHien.current = b.ban; setHopBan(true); } return b ? `Có bản ${b.ban}.` : "Đang dùng bản mới nhất."; } catch { return "Chưa kiểm được: không có mạng, hoặc kênh phát hành chưa mở."; } }, []);
   useEffect(() => { void kiemBan(); const t = setInterval(kiemBan, 3600_000); return () => clearInterval(t); }, [kiemBan]);
 
-  const khoa = useCallback(async () => { try { await lenh.khoaKho(); } finally { await napTT(); } }, [napTT]);
+  const khoa = useCallback(async (tay: boolean) => { try { await lenh.khoaKho(tay); } finally { await napTT(); } }, [napTT]);
   useEffect(() => {
     // So bằng giờ thật: máy ngủ dậy thì khoá ngay, không đợi đủ 10 phút đếm lại.
     let cuoi = Date.now();
     const cham = () => { if (Date.now() - cuoi < TU_KHOA) cuoi = Date.now(); };
     const su = ["pointerdown", "pointermove", "keydown", "wheel"] as const;
     su.forEach((s) => addEventListener(s, cham, { passive: true }));
-    const t = setInterval(() => { if (Date.now() - cuoi >= TU_KHOA) void khoa(); }, 5000);
+    const t = setInterval(() => { if (Date.now() - cuoi >= TU_KHOA) void khoa(false); }, 5000);
     return () => { su.forEach((s) => removeEventListener(s, cham)); clearInterval(t); };
   }, [khoa]);
   useEffect(() => {
@@ -87,7 +95,7 @@ function TrongSo({ tt, napTT }: { tt: TrangThai; napTT: () => Promise<void> }) {
         <div className="cuoi">
           {banMoi && <button className="co-ban" onClick={() => setHopBan(true)}>Có bản {banMoi.ban}</button>}
           <span className={dongBo.loi ? "do" : "nhat"}>{!tt.google ? "Chỉ lưu trên máy này" : dongBo.loi ? "Chưa đồng bộ được" : dongBo.luc ? `Đồng bộ lúc ${new Date(dongBo.luc).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}` : "Đang đồng bộ…"}</span>
-          <button onClick={khoa}>Khoá sổ</button>
+          <button onClick={() => khoa(true)}>Khoá sổ</button>
         </div>
       </div>
       <main className="trang">
@@ -115,5 +123,5 @@ function TrongSo({ tt, napTT }: { tt: TrangThai; napTT: () => Promise<void> }) {
 function HopBan({ b, dong }: { b: { ban: string; noi_dung: string | null }; dong: () => void }) {
   const [loi, setLoi] = useState<string | null>(null), [dang, setDang] = useState(false);
   return <Hop lop="hep" ten={`Có bản mới ${b.ban}`} dong={() => { if (!dang) dong(); }} loi={loi} gui={async () => { setDang(true); setLoi(null); try { await lenh.capNhat(); } catch (e) { setLoi(chuLoi(e)); setDang(false); } }} chan={<button className="chinh" disabled={dang}>{dang ? "Đang tải và cài…" : "Cập nhật"}</button>}>
-    {b.noi_dung && <p style={{ whiteSpace: "pre-wrap" }}>{b.noi_dung}</p>}<p>{dang ? "Đang cài, đừng tắt máy. App sẽ tự đóng rồi mở lại." : "App sẽ sao lưu sổ, cài bản mới rồi tự đóng và mở lại. Bạn chỉ cần nhập lại mật khẩu chính."}</p></Hop>;
+    {b.noi_dung && <p style={{ whiteSpace: "pre-wrap" }}>{b.noi_dung}</p>}<p>{dang ? "Đang cài, đừng tắt máy. App sẽ tự đóng rồi mở lại." : "App sẽ sao lưu sổ, cài bản mới rồi tự đóng và mở lại. Mở lại xong có thể cần nhập mật khẩu chính một lần."}</p></Hop>;
 }

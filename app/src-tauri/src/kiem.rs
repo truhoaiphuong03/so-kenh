@@ -40,10 +40,21 @@ fn di_het_mot_vong() {
     assert_eq!(g("danh_sach", json!({})).as_array().unwrap().iter().filter(|b| b["xoa"] == true).count(), 1, "chỉ thử thì không đổi dữ liệu");
     assert_eq!(g("khoi_phuc_sao_luu", json!({ "ten": ban, "matKhau": "mat-khau-chinh-1" })), 3);
     assert_eq!(g("danh_sach", json!({})).as_array().unwrap().iter().filter(|b| b["xoa"] == true).count(), 0);
-    g("khoa_kho", json!({}));
+    g("khoa_kho", json!({ "tay": false }));
     assert!(goi(&w, "bi_mat", json!({ "id": id, "o": "mat_khau" })).is_err());
     assert_eq!(goi(&w, "mo_kho", json!({ "matKhau": "sai-mat-khau-1", "bangMa": false })).unwrap_err(), "mật khẩu chính không đúng");
     g("mo_kho", json!({ "matKhau": ma, "bangMa": true }));
+    // Nhớ trên máy: tự khoá thì mở lại không cần mật khẩu; tự tay khoá hoặc bỏ nhớ thì phải nhập.
+    let tt = |k: &str| g("trang_thai", json!({}))[k].clone();
+    assert!(goi(&w, "mo_nho", json!({})).is_err()); assert_eq!(tt("nho"), false);
+    g("dat_nho", json!({ "bat": true })); assert_eq!(tt("tu_mo"), true);
+    g("khoa_kho", json!({ "tay": false })); g("mo_nho", json!({})); assert_eq!(g("bi_mat", json!({ "id": id, "o": "mat_khau" })), "bi-mat-xyz");
+    g("khoa_kho", json!({ "tay": true })); assert_eq!((tt("nho"), tt("tu_mo")), (json!(true), json!(false))); assert!(goi(&w, "mo_nho", json!({})).is_err());
+    g("mo_kho", json!({ "matKhau": "mat-khau-chinh-1", "bangMa": false })); g("dat_nho", json!({ "bat": true })); assert_eq!(tt("tu_mo"), true);
+    *nho::gia::O.lock().unwrap() = Some(vec![5; 32]); g("khoa_kho", json!({ "tay": false }));
+    assert!(goi(&w, "mo_nho", json!({})).is_err(), "khoá sai không mở được"); assert_eq!(tt("dang_mo"), false);
+    g("mo_kho", json!({ "matKhau": "mat-khau-chinh-1", "bangMa": false }));
+    g("dat_nho", json!({ "bat": false })); assert_eq!(tt("nho"), false); assert!(nho::gia::O.lock().unwrap().is_none());
     assert!(goi(&w, "mo_link", json!({ "link": "file:///etc/passwd" })).is_err());
     assert!(goi(&w, "noi_hotmail", json!({})).unwrap_err().as_str().unwrap().contains("Cài đặt"));
 }

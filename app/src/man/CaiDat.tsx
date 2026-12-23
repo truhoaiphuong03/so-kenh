@@ -27,6 +27,8 @@ export function CaiDat({ kiemBan }: { kiemBan: () => Promise<string> }) {
     <section className="muc"><h2>Máy này</h2>
       <form className="canh" style={{ alignItems: "end" }} onSubmit={(e) => { e.preventDefault(); void lam(async () => { await lenh.luu("thiet_bi:" + tt.thiet_bi, "thiet_bi", { ten }); await nap(); }, "Đã lưu tên máy"); }}>
         <div style={{ flex: 1 }}><Truong ten="Tên hiện trong Lịch sử">{(t) => <input {...t} value={ten} onChange={(e) => setTen(e.target.value)} />}</Truong></div><button disabled={!ten.trim() || ten === tenMay}>Lưu</button></form>
+      <label className="hang"><input type="checkbox" checked={tt.nho} disabled={!!dang} onChange={(e) => { const bat = e.target.checked; void chay("n", async () => { try { await lenh.datNho(bat); } finally { await napTT(); } }, bat ? "Máy này sẽ tự mở sổ" : "Đã quên mật khẩu chính trên máy này"); }} /> Nhớ mật khẩu chính trên máy này</label>
+      <p className="nhat">Khi đang nhớ, ai dùng được máy tính này lúc đã đăng nhập cũng mở được sổ. Bấm Khoá sổ thì lần sau vẫn phải nhập mật khẩu chính.</p>
       <p className="nhat">Sổ tự khoá sau 10 phút không dùng. Mật khẩu đã chép tự xoá khỏi bộ nhớ tạm sau 30 giây.</p>
     </section>
     <section className="muc"><h2>Sao lưu trên máy này</h2>

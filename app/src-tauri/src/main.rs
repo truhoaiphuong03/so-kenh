@@ -1,4 +1,5 @@
 #![cfg_attr(not(any(debug_assertions, feature = "tu-thu")), windows_subsystem = "windows")]
+mod nho;
 use anyhow::{anyhow, Context, Result};
 use loi::{dang_nhap as dn, drive::Drive, ket::ChiaKhoa, kho::{dong_bo_voi, Kho, KhoXa}, ma2fa, so, thu};
 use serde_json::{json, Value};
@@ -59,13 +60,15 @@ fn mo_drive(m: &May) -> Result<Drive> {
 #[tauri::command(async)]
 fn trang_thai<R: Runtime>(a: AppHandle<R>, m: State<May>) -> Kq<Value> {
     loi((|| {
-        let k = m.kho.lock().unwrap();
-        Ok(json!({ "phien_ban": a.package_info().version.to_string(), "co_kho": thu_muc(&a)?.join(TEP_KHOA).exists(), "dang_mo": k.is_some(),
+        let k = m.kho.lock().unwrap(); let nho = nho::che_do(&thu_muc(&a)?);
+        Ok(json!({ "nho": nho.is_some(), "tu_mo": nho.as_deref() == Some("mo"), "phien_ban": a.package_info().version.to_string(), "co_kho": thu_muc(&a)?.join(TEP_KHOA).exists(), "dang_mo": k.is_some(),
             "google": m.google.lock().unwrap().is_some(), "thiet_bi": k.as_ref().map(|k| k.thiet_bi.clone()) }))
     })())
 }
 #[tauri::command(async)]
-fn khoa_kho(m: State<May>) {
+fn khoa_kho<R: Runtime>(a: AppHandle<R>, m: State<May>, tay: bool) {
+    // Tự tay khoá thì lần sau phải nhập mật khẩu chính, kể cả khi mở lại app.
+    if let Ok(d) = thu_muc(&a) { if tay && nho::che_do(&d).is_some() && nho::dat_che_do(&d, false).is_err() { let _ = std::fs::remove_file(d.join(nho::TEP)); } }
     m.luot_cho.fetch_add(1, SeqCst);
     *m.kho.lock().unwrap() = None; *m.google.lock().unwrap() = None; m.da_dua.lock().unwrap().clear();
 }
@@ -180,6 +183,26 @@ fn mo_kho<R: Runtime>(a: AppHandle<R>, m: State<May>, mat_khau: String, bang_ma:
     })())
 }
 
+fn ban<R: Runtime>(a: &AppHandle<R>) -> String { a.package_info().version.to_string() }
+/// Mở bằng khoá đã nhớ trên máy này.
+#[tauri::command(async)]
+fn mo_nho<R: Runtime>(a: AppHandle<R>, m: State<May>) -> Kq<()> {
+    loi((|| {
+        anyhow::ensure!(nho::che_do(&thu_muc(&a)?).as_deref() == Some("mo"), "hãy nhập mật khẩu chính");
+        dat_kho(&a, &m, nho::thanh_khoa(nho::lay(&a.config().identifier, &ban(&a))?)?)
+    })())
+}
+#[tauri::command(async)]
+fn dat_nho<R: Runtime>(a: AppHandle<R>, m: State<May>, bat: bool) -> Kq<()> {
+    loi((|| {
+        let (d, dv) = (thu_muc(&a)?, a.config().identifier.clone());
+        if bat { let k = voi_kho(&m, |k| Ok(*k.khoa()))?; nho::cat(&dv, &ban(&a), &k).context("máy không cho nhớ")?; return nho::dat_che_do(&d, true); }
+        if nho::che_do(&d).is_none() { return Ok(()); }
+        std::fs::remove_file(d.join(nho::TEP))?;
+        nho::quen(&dv, &ban(&a))
+    })())
+}
+
 #[tauri::command(async)]
 fn noi_google<R: Runtime>(a: AppHandle<R>, m: State<May>, id: String, bi_mat: String) -> Kq<()> {
     loi((|| {
@@ -275,13 +298,19 @@ async fn cap_nhat<R: Runtime>(a: AppHandle<R>) -> Kq<()> {
     if loi(thu_muc(&a))?.join(TEP_KHOA).exists() {
         loi(voi_kho(&a.state::<May>(), |k| k.sao_luu("truoc-cap-nhat").map(|_| ())).context("hãy mở kho để app sao lưu trước khi cập nhật"))?;
     }
-    if cai(&a).await? { a.restart() }
-    Err("không có bản mới".into())
+    // Mac: bản mới không đọc được mục Keychain của bản này, nên tự dọn trước khi cài; cài hỏng thì cất lại.
+    #[cfg(target_os = "macos")]
+    let nho_lai = nho::che_do(&loi(thu_muc(&a))?).and_then(|_| voi_kho(&a.state::<May>(), |k| Ok(*k.khoa())).ok()).inspect(|_| { let _ = nho::quen(&a.config().identifier, &ban(&a)); });
+    let kq = cai(&a).await;
+    if kq == Ok(true) { a.restart() }
+    #[cfg(target_os = "macos")]
+    if let Some(k) = nho_lai { let _ = nho::cat(&a.config().identifier, &ban(&a), &k); }
+    kq.and(Err("không có bản mới".into()))
 }
 
 fn gan_lenh<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
     b.plugin(tauri_plugin_opener::init()).manage(May::default()).invoke_handler(tauri::generate_handler![
-        trang_thai, tao_kho, mo_kho, khoa_kho, lay_tu_drive, noi_google, dong_bo, danh_sach, luu, dat_xoa, nhap, bi_mat, trung, lich_su, xem_cu, tra_lai, ma_2fa,
+        trang_thai, tao_kho, mo_kho, mo_nho, dat_nho, khoa_kho, lay_tu_drive, noi_google, dong_bo, danh_sach, luu, dat_xoa, nhap, bi_mat, trung, lich_su, xem_cu, tra_lai, ma_2fa,
         chep, chep_bi_mat, mo_link, ds_sao_luu, sao_luu, thu_sao_luu, khoi_phuc_sao_luu, noi_hotmail, cho_ma, dung_cho, kiem_cap_nhat, cap_nhat])
 }
 
