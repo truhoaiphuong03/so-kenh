@@ -15,9 +15,9 @@ $pub = (Get-Content "$T/k.pub" -Raw).Trim()
 Moc 'đã tạo khoá thử'
 foreach ($v in '0.0.1', '0.0.2') {
   @{ version = $v; identifier = 'click.hoaiphuong.sokenh.thu'; plugins = @{ updater = @{ pubkey = $pub; endpoints = @("http://127.0.0.1:$cong/latest.json"); dangerousInsecureTransportProtocol = $true } } } | ConvertTo-Json -Depth 6 | Set-Content "$T/$v.json"
-  npx tauri build --debug --bundles nsis --features tu-thu --config "$T/$v.json"
+  npx tauri build --bundles nsis --features tu-thu --config "$T/$v.json"
   if ($LASTEXITCODE) { throw "build $v hỏng" }
-  Copy-Item "$goc/target/debug/bundle/nsis/*_${v}_*" $T
+  Copy-Item "$goc/target/release/bundle/nsis/*_${v}_*" $T
   Moc "dựng xong $v"
 }
 exit 0

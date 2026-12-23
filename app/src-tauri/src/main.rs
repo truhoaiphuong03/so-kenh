@@ -1,4 +1,4 @@
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#![cfg_attr(not(any(debug_assertions, feature = "tu-thu")), windows_subsystem = "windows")]
 use anyhow::{anyhow, Context, Result};
 use loi::{dang_nhap as dn, drive::Drive, ket::ChiaKhoa, kho::{dong_bo_voi, Kho, KhoXa}, thu};
 use serde_json::{json, Value};

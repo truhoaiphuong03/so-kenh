@@ -3,6 +3,7 @@ on:
   push: { branches: [main], paths-ignore: ['**.md'] }
   workflow_dispatch:
 permissions: { contents: read }
+env: { CARGO_INCREMENTAL: "0" }
 concurrency: { group: "${{ github.ref }}", cancel-in-progress: true }
 jobs:
   loi:
@@ -11,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
-        with: { path: "~/.cargo/registry\ntarget", key: "loi-${{ hashFiles('Cargo.lock') }}" }
+        with: { path: "~/.cargo/registry\ntarget", key: "loi-${{ hashFiles('Cargo.lock') }}", restore-keys: "loi-" }
       - run: cargo test -p loi --locked
   bo-cai:
     runs-on: windows-latest
@@ -19,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
-        with: { path: "~/.cargo/registry\ntarget", key: "bo-cai-${{ hashFiles('Cargo.lock') }}" }
+        with: { path: "~/.cargo/registry\ntarget", key: "bo-cai-${{ hashFiles('Cargo.lock') }}", restore-keys: "bo-cai-" }
       - run: npm ci
         working-directory: app
       - run: |
@@ -36,15 +37,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache/restore@v4
-        with: { path: "~/.cargo/registry\ntarget", key: "cap-nhat-${{ hashFiles('Cargo.lock') }}" }
+        with: { path: "~/.cargo/registry\ntarget", key: "bo-cai-${{ hashFiles('Cargo.lock') }}", restore-keys: "bo-cai-" }
       - run: npm ci
         working-directory: app
       - run: ./kiem-thu/tu-cap-nhat.ps1 -Buoc dung
         shell: pwsh
-      # Lưu bộ nhớ đệm ngay sau khi dựng, để phần thử hỏng thì lần sau vẫn nhanh.
-      - uses: actions/cache/save@v4
-        continue-on-error: true
-        with: { path: "~/.cargo/registry\ntarget", key: "cap-nhat-${{ hashFiles('Cargo.lock') }}" }
       - run: ./kiem-thu/tu-cap-nhat.ps1 -Buoc thu
         shell: pwsh
         timeout-minutes: 6
