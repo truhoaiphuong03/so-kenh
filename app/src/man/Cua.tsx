@@ -7,7 +7,7 @@ export function Cua({ tt, nhoHong, xong }: { tt: TrangThai; nhoHong: boolean; xo
   const [kieu, setKieu] = useState<"mo" | "ma" | "tao" | "drive">(tt.co_kho ? "mo" : "tao");
   const [mk, setMk] = useState(""), [mk2, setMk2] = useState(""), [gid, setGid] = useState(""), [gkin, setGkin] = useState("");
   const [loi, setLoi] = useState<string | null>(null), [lech, setLech] = useState(false), [dang, setDang] = useState(false), [ma, setMa] = useState<string | null>(null), [daGhi, setDaGhi] = useState(false);
-  const [nho, setNho] = useState(true), [nhanh, setNhanh] = useState(tt.co_kho && tt.tu_mo && !nhoHong), [hong, setHong] = useState(nhoHong);
+  const [nho, setNho] = useState(() => localStorage.getItem("khong_nho") !== "1"), [nhanh, setNhanh] = useState(tt.co_kho && tt.tu_mo && !nhoHong), [hong, setHong] = useState(nhoHong);
   // Không nhớ được thì vẫn vào sổ bình thường; Cài đặt cho biết đang tắt hay bật.
   const vao = async () => { await lenh.datNho(nho).catch(() => {}); xong(); };
   async function moNhanh() { setDang(true); try { await lenh.moNho(); xong(); } catch { setNhanh(false); setHong(true); } finally { setDang(false); } }

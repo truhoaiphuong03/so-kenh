@@ -25,3 +25,7 @@ Bản thử: `ban-thu/0.1.1/` (Mac và Windows). Chưa thử với danh sách th
 Kho công khai `truhoaiphuong03/so-kenh-phat-hanh` (Owner duyệt 23/12), chỉ có bộ cài và `latest.json`. App tự hiện bảng khi có bản mới (lúc mở sổ và mỗi giờ).
 Đã kiểm: app thử 0.1.2 tải từ kho thật, kiểm chữ ký, tự cài lên 0.1.3; bảng cập nhật hiện đúng trên app thật của Owner; Windows đạt 3/3 ở lượt 51247716643. Chưa kiểm: PC thật cập nhật từ kho thật.
 Mac cài ở `/Applications/So Kenh.app`; đã dọn bản 0.1.0, 0.1.1 và bộ cài cũ trong `ban-thu/`, `tam/`.
+
+## Bản 0.1.4 · 23/12/2026 · nhớ mật khẩu chính trên máy
+Cất khoá của sổ (không cất mật khẩu chính) vào Keychain / Credential Manager; bật tắt ở màn mở sổ và Cài đặt. Tự khoá sau 10 phút thì mở lại bằng một nút; tự tay Khoá sổ thì phải nhập mật khẩu.
+Mac: chữ ký app đổi sau mỗi lần cập nhật nên phải nhập mật khẩu chính một lần (đã thử với Keychain thật: bản khác chữ ký không đọc, không sửa được mục cũ). Hết cảnh này khi có chứng chỉ Apple Developer.

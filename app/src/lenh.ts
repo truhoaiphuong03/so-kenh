@@ -23,7 +23,8 @@ export const lenh = {
   taoKho: (matKhau: string) => goi<string>("tao_kho", { matKhau }),
   moKho: (matKhau: string, bangMa: boolean) => goi<void>("mo_kho", { matKhau, bangMa }),
   moNho: () => goi<void>("mo_nho"),
-  datNho: (bat: boolean) => goi<void>("dat_nho", { bat }),
+  // Đã tự tắt nhớ thì lần đăng nhập sau ô "Nhớ" để trống sẵn.
+  datNho: (bat: boolean) => { localStorage.setItem("khong_nho", bat ? "" : "1"); return goi<void>("dat_nho", { bat }); },
   khoaKho: (tay: boolean) => goi<void>("khoa_kho", { tay }),
   layTuDrive: (matKhau: string) => goi<string>("lay_tu_drive", { matKhau }),
   noiGoogle: (id: string, biMat: string) => goi<void>("noi_google", { id, biMat }),
