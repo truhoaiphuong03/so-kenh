@@ -14,3 +14,5 @@
 
 Chưa làm so với thiết kế: đổi mật khẩu chính, xuất CSV, xuất bản sao lưu ra ổ rời, ô tự thêm, mở bằng vân tay, lớp mã hoá thứ hai cho ô bí mật (hiện cả kho đã mã hoá bằng SQLCipher), giữ sao lưu theo tuần/tháng (hiện giữ 7 bản gần nhất).
 Số điện thoại đang là một ô chữ, chưa phải hồ sơ SIM riêng.
+
+Bộ cài thử: `ban-thu/So Kenh.app` (Mac), `ban-thu/windows/So Kenh_0.1.0_x64-setup.exe`. Windows đạt 3/3 ở GitHub Actions lượt 51242908060 (lõi, bộ cài, tự cập nhật). Quét OSV 517 thư viện: chỉ 3 cảnh báo ngừng bảo trì của nhánh Linux, không vào bản Mac/Windows.

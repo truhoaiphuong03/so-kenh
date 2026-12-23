@@ -24,6 +24,8 @@ jobs:
       - run: npm ci
         working-directory: app
       - run: |
+          # Bộ nhớ đệm giữ cả bộ cài cũ: dọn để không phát nhầm bản cũ.
+          if (Test-Path ../target/release/bundle) { Remove-Item ../target/release/bundle -Recurse -Force }
           '{"bundle":{"createUpdaterArtifacts":false}}' | Set-Content "$env:RUNNER_TEMP/c.json"
           npx tauri build --bundles nsis --config "$env:RUNNER_TEMP/c.json"
           if ($LASTEXITCODE) { exit 1 }
