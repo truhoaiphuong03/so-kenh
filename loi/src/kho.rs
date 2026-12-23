@@ -3,7 +3,7 @@ use crate::ket::{giai_ma, ma_hoa, ngau_nhien, Khoa};
 use anyhow::{ensure, Context, Result};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
-use std::{collections::HashSet, path::Path, time::{SystemTime, UNIX_EPOCH}};
+use std::{collections::HashSet, path::{Path, PathBuf}, time::{SystemTime, UNIX_EPOCH}};
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct ThayDoi {
@@ -23,7 +23,42 @@ pub trait KhoXa {
     fn dang(&self, ten: &str, du_lieu: &[u8]) -> Result<()>;
 }
 
-pub struct Kho { db: Connection, khoa: Khoa, pub thiet_bi: String }
+pub struct Kho { db: Connection, khoa: Khoa, tep: PathBuf, pub thiet_bi: String }
+
+/// Mỗi phần tử nâng cấu trúc lên một bậc (lưu ở user_version). Chỉ thêm vào cuối, không sửa bậc đã phát hành.
+pub const NANG_CAP: &[&str] = &[
+    "CREATE TABLE IF NOT EXISTS cuc_bo(k TEXT PRIMARY KEY, v TEXT NOT NULL);
+     CREATE TABLE IF NOT EXISTS nhat_ky(hlc TEXT PRIMARY KEY, ban_ghi TEXT NOT NULL, o TEXT NOT NULL, gia_tri TEXT, goc TEXT NOT NULL, cho_gui INTEGER NOT NULL);
+     CREATE INDEX IF NOT EXISTS nk_o ON nhat_ky(ban_ghi, o, hlc);
+     CREATE INDEX IF NOT EXISTS nk_gui ON nhat_ky(cho_gui) WHERE cho_gui=1;
+     CREATE TABLE IF NOT EXISTS goi_gui(ten TEXT PRIMARY KEY, du_lieu BLOB NOT NULL);
+     CREATE TABLE IF NOT EXISTS goi_nhan(ten TEXT PRIMARY KEY);",
+];
+const GIU_SAO_LUU: usize = 7;
+
+fn nang_cap(db: &mut Connection, tep: &Path, buoc: &[&str]) -> Result<()> {
+    let co: usize = db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?.try_into()?;
+    ensure!(co <= buoc.len(), "dữ liệu do app mới hơn tạo ra, hãy cập nhật app này");
+    if co == buoc.len() { return Ok(()); }
+    if co > 0 { sao_luu(db, tep, &format!("truoc-bac-{}", co + 1))?; }
+    // Tất cả các bậc trong một giao dịch: lỗi giữa chừng thì dữ liệu giữ nguyên như cũ.
+    let tx = db.transaction()?;
+    for (i, sql) in buoc.iter().enumerate().skip(co) { tx.execute_batch(sql).with_context(|| format!("nâng cấu trúc dữ liệu lên bậc {} không được, dữ liệu cũ vẫn nguyên", i + 1))?; }
+    tx.pragma_update(None, "user_version", buoc.len() as i64)?;
+    Ok(tx.commit()?)
+}
+
+/// Chép kho (vẫn mã hoá cùng khoá) vào thư mục sao-luu cạnh kho, giữ 7 bản mới nhất.
+fn sao_luu(db: &Connection, tep: &Path, ly_do: &str) -> Result<PathBuf> {
+    let muc = tep.parent().context("thiếu thư mục")?.join("sao-luu");
+    std::fs::create_dir_all(&muc)?;
+    let f = muc.join(format!("{:013}-{ly_do}.db", bay_gio()));
+    db.execute("VACUUM INTO ?1", [f.to_str().context("đường dẫn lạ")?]).context("không sao lưu được")?;
+    let mut ds: Vec<_> = std::fs::read_dir(&muc)?.filter_map(|e| Some(e.ok()?.path())).filter(|p| p.extension().is_some_and(|e| e == "db")).collect();
+    ds.sort();
+    for cu in ds.iter().rev().skip(GIU_SAO_LUU) { let _ = std::fs::remove_file(cu); }
+    Ok(f)
+}
 
 const PHIEN_BAN_GOI: u32 = 1;
 #[derive(Serialize, Deserialize)]
@@ -32,28 +67,26 @@ struct Goi { phien_ban: u32, thay_doi: Vec<ThayDoi> }
 fn bay_gio() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as u64 }
 
 impl Kho {
-    pub fn mo(tep: &Path, khoa: Khoa) -> Result<Self> {
-        let db = Connection::open(tep)?;
+    pub fn mo(tep: &Path, khoa: Khoa) -> Result<Self> { Self::mo_voi(tep, khoa, NANG_CAP) }
+    /// `buoc` tách ra để kiểm thử nâng cấp cấu trúc.
+    pub fn mo_voi(tep: &Path, khoa: Khoa, buoc: &[&str]) -> Result<Self> {
+        let mut db = Connection::open(tep)?;
         let hex: String = khoa.iter().map(|b| format!("{b:02x}")).collect();
         db.pragma_update(None, "key", format!("x'{hex}'"))?;
         let v: String = db.query_row("PRAGMA cipher_version", [], |r| r.get(0)).context("bản SQLite này không có mã hoá")?;
         ensure!(!v.is_empty(), "không có SQLCipher");
         db.query_row("SELECT count(*) FROM sqlite_master", [], |_| Ok(())).context("sai khoá hoặc tệp dữ liệu hỏng")?;
-        db.execute_batch(
-            "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
-             CREATE TABLE IF NOT EXISTS cuc_bo(k TEXT PRIMARY KEY, v TEXT NOT NULL);
-             CREATE TABLE IF NOT EXISTS nhat_ky(hlc TEXT PRIMARY KEY, ban_ghi TEXT NOT NULL, o TEXT NOT NULL, gia_tri TEXT, goc TEXT NOT NULL, cho_gui INTEGER NOT NULL);
-             CREATE INDEX IF NOT EXISTS nk_o ON nhat_ky(ban_ghi, o, hlc);
-             CREATE INDEX IF NOT EXISTS nk_gui ON nhat_ky(cho_gui) WHERE cho_gui=1;
-             CREATE TABLE IF NOT EXISTS goi_gui(ten TEXT PRIMARY KEY, du_lieu BLOB NOT NULL);
-             CREATE TABLE IF NOT EXISTS goi_nhan(ten TEXT PRIMARY KEY);")?;
-        let mut k = Kho { db, khoa, thiet_bi: String::new() };
+        db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;")?;
+        nang_cap(&mut db, tep, buoc)?;
+        let mut k = Kho { db, khoa, tep: tep.into(), thiet_bi: String::new() };
         k.thiet_bi = match k.doc_cuc_bo("thiet_bi")? {
             Some(t) => t,
             None => { let t = uuid::Uuid::now_v7().simple().to_string(); k.ghi_cuc_bo("thiet_bi", &t)?; t }
         };
         Ok(k)
     }
+
+    pub fn sao_luu(&self, ly_do: &str) -> Result<PathBuf> { sao_luu(&self.db, &self.tep, ly_do) }
 
     /// Dữ liệu riêng của máy này, không đồng bộ (token Google, số thứ tự gói...).
     pub fn doc_cuc_bo(&self, k: &str) -> Result<Option<String>> {

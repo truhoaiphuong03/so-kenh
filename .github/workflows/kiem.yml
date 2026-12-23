@@ -35,9 +35,16 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with: { path: "~/.cargo/registry\ntarget", key: "cap-nhat-${{ hashFiles('Cargo.lock') }}" }
       - run: npm ci
         working-directory: app
-      - run: ./kiem-thu/tu-cap-nhat.ps1
+      - run: ./kiem-thu/tu-cap-nhat.ps1 -Buoc dung
         shell: pwsh
+      # Lưu bộ nhớ đệm ngay sau khi dựng, để phần thử hỏng thì lần sau vẫn nhanh.
+      - uses: actions/cache/save@v4
+        continue-on-error: true
+        with: { path: "~/.cargo/registry\ntarget", key: "cap-nhat-${{ hashFiles('Cargo.lock') }}" }
+      - run: ./kiem-thu/tu-cap-nhat.ps1 -Buoc thu
+        shell: pwsh
+        timeout-minutes: 6

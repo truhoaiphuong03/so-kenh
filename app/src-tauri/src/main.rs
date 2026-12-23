@@ -170,7 +170,12 @@ async fn cai(a: &AppHandle) -> Kq<bool> {
     Ok(true)
 }
 #[tauri::command]
-async fn cap_nhat(a: AppHandle) -> Kq<()> { if cai(&a).await? { a.restart() } Err("không có bản mới".into()) }
+async fn cap_nhat(a: AppHandle) -> Kq<()> {
+    // Kho chưa mở thì không sao lưu được: bắt mở trước, trừ khi máy chưa có kho.
+    if loi(thu_muc(&a))?.join(TEP_KHOA).exists() {
+        loi(voi_kho(&a.state::<May>(), |k| k.sao_luu("truoc-cap-nhat").map(|_| ())).context("hãy mở kho để app sao lưu trước khi cập nhật"))?;
+    }
+    if cai(&a).await? { a.restart() } Err("không có bản mới".into()) }
 
 fn main() {
     let app = tauri::Builder::default()
@@ -184,6 +189,14 @@ fn main() {
     #[cfg(feature = "tu-thu")]
     {
         let h = app.handle();
+        // Dữ liệu phải còn nguyên qua lần nâng cấp: bản đầu ghi, bản sau đọc lại.
+        if let Ok(f) = std::env::var("SK_THU_KHO") {
+            let v = h.package_info().version.to_string();
+            let mut k = Kho::mo(std::path::Path::new(&f), [7; 32]).expect("mở kho thử");
+            if k.doc("thu", "ghi_tu").unwrap().is_none() { k.ghi("thu", "ghi_tu", Some(&v)).unwrap(); }
+            k.sao_luu("truoc-cap-nhat").unwrap();
+            println!("BAN {v} DU-LIEU-TU {:?}", k.doc("thu", "ghi_tu").unwrap());
+        }
         println!("BAN {} KET-QUA {:?}", h.package_info().version, tauri::async_runtime::block_on(cai(h)));
         std::process::exit(0);
     }

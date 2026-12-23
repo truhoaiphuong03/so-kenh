@@ -187,3 +187,25 @@ fn xoa_nham_tren_drive_thi_tu_gui_lai() {
     // Ổn định: không gửi lại mãi.
     for _ in 0..3 { assert_eq!(a.dong_bo(&xa).unwrap(), (0, 0)); assert_eq!(b.dong_bo(&xa).unwrap(), (0, 0)); }
 }
+
+#[test]
+fn nang_cau_truc_giu_du_lieu_va_loi_thi_quay_lai() {
+    let t = Tam::moi(); let k = ngau_nhien(); let f = t.0.join("kho.db"); let luu = t.0.join("sao-luu");
+    let mut a = Kho::mo(&f, k).unwrap(); a.ghi("t", "o", Some("quy-gia-0123456789")).unwrap(); drop(a);
+    let hong: Vec<&str> = [NANG_CAP, &["CREATE TABLE moi(x); INSERT INTO khong_co VALUES(1);"]].concat();
+    assert!(Kho::mo_voi(&f, k, &hong).err().unwrap().to_string().contains("dữ liệu cũ vẫn nguyên"));
+    assert_eq!(Kho::mo(&f, k).unwrap().doc("t", "o").unwrap().as_deref(), Some("quy-gia-0123456789"), "nâng hỏng thì bản cũ vẫn mở được");
+    let tot: Vec<&str> = [NANG_CAP, &["CREATE TABLE moi(x)"]].concat();
+    assert_eq!(Kho::mo_voi(&f, k, &tot).unwrap().doc("t", "o").unwrap().as_deref(), Some("quy-gia-0123456789"));
+    assert!(Kho::mo(&f, k).err().unwrap().to_string().contains("app mới hơn"), "app cũ không được đụng dữ liệu mới");
+    let ds: Vec<_> = std::fs::read_dir(&luu).unwrap().map(|e| e.unwrap().path()).collect();
+    assert_eq!(ds.len(), 2);
+    for d in &ds {
+        let b = std::fs::read(d).unwrap(); assert!(!b.starts_with(b"SQLite format 3") && !b.windows(18).any(|w| w == b"quy-gia-0123456789"), "bản sao lưu phải được mã hoá");
+        assert!(Kho::mo(d, ngau_nhien()).is_err());
+        assert_eq!(Kho::mo(d, k).unwrap().doc("t", "o").unwrap().as_deref(), Some("quy-gia-0123456789"));
+    }
+    let a = Kho::mo_voi(&f, k, &tot).unwrap();
+    for _ in 0..10 { a.sao_luu("thu").unwrap(); std::thread::sleep(Duration::from_millis(2)); }
+    assert_eq!(std::fs::read_dir(&luu).unwrap().filter(|e| e.as_ref().unwrap().path().extension().is_some_and(|x| x == "db")).count(), 7);
+}
