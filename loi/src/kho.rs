@@ -1,5 +1,5 @@
 //! Kho SQLCipher + nhật ký thay đổi. Hai máy trao đổi "gói" đã mã hoá, không chép tệp CSDL.
-use crate::ket::{giai_ma, ma_hoa, ngau_nhien, Khoa};
+use crate::ket::{giai_ma, gop_khoa, ma_hoa, ngau_nhien, ten_khoa, ChiaKhoa, Khoa, KhoaMoi};
 use anyhow::{ensure, Context, Result};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -37,13 +37,22 @@ pub const NANG_CAP: &[&str] = &[
      CREATE TABLE IF NOT EXISTS goi_gui(ten TEXT PRIMARY KEY, du_lieu BLOB NOT NULL);
      CREATE TABLE IF NOT EXISTS goi_nhan(ten TEXT PRIMARY KEY);",
 ];
-const GIU_SAO_LUU: usize = 7;
+/// Sao lưu nào được giữ: 7 bản mới nhất, thêm bản cuối của 4 tuần và 6 tháng gần nhất. `ds` = giờ sao lưu (mili giây).
+pub fn giu_sao_luu(ds: &[u64]) -> HashSet<u64> {
+    let mut ds = ds.to_vec(); ds.sort_unstable_by(|a, b| b.cmp(a));
+    let mut giu: HashSet<u64> = ds.iter().take(7).copied().collect();
+    for (dai, so) in [(7, 4), (30, 6)] {
+        let mut da = HashSet::new();
+        for t in &ds { if da.len() < so && da.insert(t / 86_400_000 / dai) { giu.insert(*t); } }
+    }
+    giu
+}
 
-fn nang_cap(db: &mut Connection, tep: &Path, buoc: &[&str]) -> Result<()> {
+fn nang_cap(db: &mut Connection, khoa: &Khoa, tep: &Path, buoc: &[&str]) -> Result<()> {
     let co: usize = db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?.try_into()?;
     ensure!(co <= buoc.len(), "dữ liệu do app mới hơn tạo ra, hãy cập nhật app này");
     if co == buoc.len() { return Ok(()); }
-    if co > 0 { sao_luu(db, tep, &format!("truoc-bac-{}", co + 1))?; }
+    if co > 0 { sao_luu(db, khoa, tep, &format!("truoc-bac-{}", co + 1))?; }
     // Tất cả các bậc trong một giao dịch: lỗi giữa chừng thì dữ liệu giữ nguyên như cũ.
     let tx = db.transaction()?;
     for (i, sql) in buoc.iter().enumerate().skip(co) { tx.execute_batch(sql).with_context(|| format!("nâng cấu trúc dữ liệu lên bậc {} không được, dữ liệu cũ vẫn nguyên", i + 1))?; }
@@ -51,16 +60,42 @@ fn nang_cap(db: &mut Connection, tep: &Path, buoc: &[&str]) -> Result<()> {
     Ok(tx.commit()?)
 }
 
-/// Chép kho (vẫn mã hoá cùng khoá) vào thư mục sao-luu cạnh kho, giữ 7 bản mới nhất.
-fn sao_luu(db: &Connection, tep: &Path, ly_do: &str) -> Result<PathBuf> {
+/// Chép kho (vẫn mã hoá cùng khoá) vào thư mục sao-luu cạnh kho, rồi dọn bản cũ.
+fn sao_luu(db: &Connection, khoa: &Khoa, tep: &Path, ly_do: &str) -> Result<PathBuf> {
     let muc = tep.parent().context("thiếu thư mục")?.join("sao-luu");
     std::fs::create_dir_all(&muc)?;
     let f = muc.join(format!("{:013}-{ly_do}.db", bay_gio()));
-    db.execute("VACUUM INTO ?1", [f.to_str().context("đường dẫn lạ")?]).context("không sao lưu được")?;
-    let mut ds: Vec<_> = std::fs::read_dir(&muc)?.filter_map(|e| Some(e.ok()?.path())).filter(|p| p.extension().is_some_and(|e| e == "db")).collect();
-    ds.sort();
-    for cu in ds.iter().rev().skip(GIU_SAO_LUU) { let _ = std::fs::remove_file(cu); }
+    // Ghi ra tên tạm, mở thử được rồi mới đổi tên: đầy ổ không để lại bản hỏng mang tên thật.
+    let tam = muc.join("dang-ghi.tam");
+    let _ = std::fs::remove_file(&tam);
+    let r = (|| {
+        db.execute("VACUUM INTO ?1", [tam.to_str().context("đường dẫn lạ")?])?;
+        mo_db(&tam, khoa)?;
+        std::fs::OpenOptions::new().write(true).open(&tam)?.sync_all()?;
+        Ok::<_, anyhow::Error>(std::fs::rename(&tam, &f)?)
+    })();
+    if r.is_err() { let _ = std::fs::remove_file(&tam); }
+    r.context("không sao lưu được")?;
+    // Tệp rỗng là bản hỏng của app cũ khi đầy ổ: không tính là bản sao lưu.
+    let ds: Vec<(u64, PathBuf)> = std::fs::read_dir(&muc)?.filter_map(|e| { let p = e.ok()?.path(); (p.extension()? == "db" && p.metadata().ok()?.len() > 0).then_some(())?; Some((p.file_name()?.to_str()?.get(..13)?.parse().ok()?, p)) }).collect();
+    let giu = giu_sao_luu(&ds.iter().map(|x| x.0).collect::<Vec<_>>());
+    for (luc, cu) in &ds { if !giu.contains(luc) { let _ = std::fs::remove_file(cu); } }
     Ok(f)
+}
+
+/// Mở tệp SQLCipher và thử khoá ngay.
+fn mo_db(tep: &Path, khoa: &Khoa) -> Result<Connection> {
+    let db = Connection::open(tep)?;
+    let hex: String = khoa.iter().map(|b| format!("{b:02x}")).collect();
+    db.pragma_update(None, "key", format!("x'{hex}'"))?;
+    let v: String = db.query_row("PRAGMA cipher_version", [], |r| r.get(0)).context("bản SQLite này không có mã hoá")?;
+    ensure!(!v.is_empty(), "không có SQLCipher");
+    db.query_row("SELECT count(*) FROM sqlite_master", [], |_| Ok(())).context("sai khoá hoặc tệp dữ liệu hỏng")?;
+    Ok(db)
+}
+fn kiem_hlc(h: &str) -> bool {
+    let b = h.as_bytes();
+    b.len() > 21 && b.is_ascii() && b[13] == b'-' && b[20] == b'-' && b[..13].iter().chain(&b[14..20]).all(u8::is_ascii_digit)
 }
 
 const PHIEN_BAN_GOI: u32 = 1;
@@ -75,14 +110,9 @@ impl Kho {
     pub fn mo(tep: &Path, khoa: Khoa) -> Result<Self> { Self::mo_voi(tep, khoa, NANG_CAP) }
     /// `buoc` tách ra để kiểm thử nâng cấp cấu trúc.
     pub fn mo_voi(tep: &Path, khoa: Khoa, buoc: &[&str]) -> Result<Self> {
-        let mut db = Connection::open(tep)?;
-        let hex: String = khoa.iter().map(|b| format!("{b:02x}")).collect();
-        db.pragma_update(None, "key", format!("x'{hex}'"))?;
-        let v: String = db.query_row("PRAGMA cipher_version", [], |r| r.get(0)).context("bản SQLite này không có mã hoá")?;
-        ensure!(!v.is_empty(), "không có SQLCipher");
-        db.query_row("SELECT count(*) FROM sqlite_master", [], |_| Ok(())).context("sai khoá hoặc tệp dữ liệu hỏng")?;
+        let mut db = mo_db(tep, &khoa)?;
         db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;")?;
-        nang_cap(&mut db, tep, buoc)?;
+        nang_cap(&mut db, &khoa, tep, buoc)?;
         let mut k = Kho { db, khoa, tep: tep.into(), thiet_bi: String::new() };
         k.thiet_bi = match k.doc_cuc_bo("thiet_bi")? {
             Some(t) => t,
@@ -91,7 +121,46 @@ impl Kho {
         Ok(k)
     }
 
-    pub fn sao_luu(&self, ly_do: &str) -> Result<PathBuf> { sao_luu(&self.db, &self.tep, ly_do) }
+    pub fn sao_luu(&self, ly_do: &str) -> Result<PathBuf> { sao_luu(&self.db, &self.khoa, &self.tep, ly_do) }
+
+    /// Đọc soát toàn bộ tệp: mã hoá còn khớp và cấu trúc còn lành.
+    pub fn kiem_tep(tep: &Path, khoa: &Khoa) -> Result<()> {
+        let db = mo_db(tep, khoa)?;
+        let loi_ma: Vec<String> = db.prepare("PRAGMA cipher_integrity_check")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
+        let lanh: String = db.query_row("PRAGMA quick_check", [], |r| r.get(0))?;
+        ensure!(loi_ma.is_empty() && lanh == "ok", "tệp bị hỏng, hãy xuất lại từ máy kia");
+        Ok(())
+    }
+
+    /// Chép sổ ra tệp khác (vẫn mã hoá), bỏ phần riêng của máy này: mã máy, token Google và Microsoft.
+    pub fn chep_sach(&self, f: &Path) -> Result<()> {
+        if f.exists() { std::fs::remove_file(f)?; }
+        self.db.execute("VACUUM INTO ?1", [f.to_str().context("đường dẫn lạ")?]).context("không chép được sổ")?;
+        Ok(mo_db(f, &self.khoa)?.execute_batch("DELETE FROM cuc_bo; VACUUM;")?)
+    }
+    /// Gộp một bản chép của chính sổ này, mang từ máy kia sang. Trả về số thay đổi mới; gộp lại lần hai thì bằng 0.
+    /// Soát tệp xong, có gì mới mới sao lưu và ghi.
+    pub fn gop(&mut self, f: &Path) -> Result<usize> {
+        let kia = mo_db(f, &self.khoa).map_err(|e| {
+            let la = e.downcast_ref::<rusqlite::Error>().and_then(|e| e.sqlite_error_code()) == Some(rusqlite::ErrorCode::NotADatabase);
+            anyhow::anyhow!(if la { "tệp này là của một sổ khác" } else { "tệp bị hỏng, hãy xuất lại từ máy kia" })
+        })?;
+        let bac: i64 = kia.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        ensure!(bac as usize <= NANG_CAP.len(), "tệp do app mới hơn tạo ra, hãy cập nhật app này");
+        type Dong = (String, String, String, Option<String>, String);
+        let ds: Vec<Dong> = kia.prepare("SELECT hlc,ban_ghi,o,gia_tri,goc FROM nhat_ky")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?.collect::<Result<_, _>>()?;
+        ensure!(ds.iter().all(|t| kiem_hlc(&t.0)), "dấu thời gian hỏng trong tệp");
+        let da: HashSet<String> = self.db.prepare("SELECT hlc FROM nhat_ky")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
+        if ds.iter().all(|t| da.contains(&t.0)) { return Ok(0); }
+        self.sao_luu("truoc-gop")?;
+        let tx = self.db.transaction()?;
+        let mut n = 0;
+        for t in &ds {
+            n += tx.execute("INSERT OR IGNORE INTO nhat_ky VALUES(?1,?2,?3,?4,?5,1)", params![t.0, t.1, t.2, t.3, t.4])?;
+        }
+        tx.commit()?;
+        Ok(n)
+    }
 
     /// Dữ liệu riêng của máy này, không đồng bộ (token Google, số thứ tự gói...).
     pub fn doc_cuc_bo(&self, k: &str) -> Result<Option<String>> {
@@ -121,10 +190,13 @@ impl Kho {
     /// Gộp nhiều lần ghi vào một giao dịch (nhập danh sách): lỗi giữa chừng thì không ghi gì.
     pub fn tron_goi<T>(&mut self, f: impl FnOnce(&mut Kho) -> Result<T>) -> Result<T> {
         self.db.execute_batch("SAVEPOINT tron_goi")?;
-        let r = f(self);
-        self.db.execute_batch(if r.is_ok() { "RELEASE tron_goi" } else { "ROLLBACK TO tron_goi; RELEASE tron_goi" })?;
+        let r = f(self).and_then(|v| { self.db.execute_batch("RELEASE tron_goi").context("không ghi được vào ổ đĩa, hãy xem ổ có bị đầy không")?; Ok(v) });
+        // Đóng hỏng (đầy ổ) mà không lùi thì mọi lần ghi sau đều treo trong giao dịch dở và mất khi khoá sổ.
+        if r.is_err() && self.trong_goi() { self.db.execute_batch("ROLLBACK TO tron_goi; RELEASE tron_goi")?; }
         r
     }
+    /// Còn trong giao dịch không. Đầy ổ giữa chừng thì SQLite tự huỷ cả giao dịch.
+    pub fn trong_goi(&self) -> bool { !self.db.is_autocommit() }
 
     /// Tách giờ ra để kiểm thử lệch đồng hồ.
     pub fn ghi_luc(&mut self, ms: u64, ban_ghi: &str, o: &str, gia_tri: Option<&str>) -> Result<()> { self.chen(ms, ban_ghi, o, gia_tri) }
@@ -219,8 +291,7 @@ impl Kho {
         let tx = self.db.transaction()?;
         let mut n = 0;
         for t in &g.thay_doi {
-            let b = t.hlc.as_bytes();
-            ensure!(b.len() > 21 && b.is_ascii() && b[13] == b'-' && b[20] == b'-' && b[..13].iter().chain(&b[14..20]).all(u8::is_ascii_digit), "dấu thời gian hỏng trong gói {ten}");
+            ensure!(kiem_hlc(&t.hlc), "dấu thời gian hỏng trong gói {ten}");
             n += tx.execute("INSERT OR IGNORE INTO nhat_ky VALUES(?1,?2,?3,?4,?5,0)", params![t.hlc, t.ban_ghi, t.o, t.gia_tri, serde_json::to_string(&t.goc)?])?;
         }
         tx.execute("INSERT OR IGNORE INTO goi_nhan VALUES(?1)", [ten])?;
@@ -277,4 +348,79 @@ pub fn dong_bo_voi(xa: &dyn KhoXa, voi: &mut dyn FnMut(Viec) -> Result<()>) -> R
     }
     ensure!(hong.is_empty(), "{} gói không đọc được (các gói khác đã nhận): {}", hong.len(), hong[0]);
     Ok((gui.len(), nhan))
+}
+
+pub const TEP_KHOA: &str = "chia-khoa.json";
+/// Tệp chìa khoá trên kho xa → giờ đổi (mật khẩu chính, mã khôi phục). Mỗi lần đổi là một tệp mới, vì tệp đã đăng không được đổi nội dung.
+fn gio_cua_tep(ten: &str) -> Option<(u64, u64)> {
+    if ten == TEP_KHOA { return Some((0, 0)); }
+    let mut p = ten.strip_prefix("chia-khoa-")?.strip_suffix(".json")?.split('-');
+    Some((p.next()?.parse().ok()?, p.next()?.parse().ok()?))
+}
+/// Máy mới: tìm trên kho xa chìa khoá mở được bằng mật khẩu chính (hoặc mã khôi phục) mới nhất.
+/// None = kho xa chưa có sổ; Some(None) = có sổ nhưng nhập sai.
+pub fn mo_tu_xa(xa: &dyn KhoXa, chu: &str, bang_ma: bool) -> Result<Option<Option<(Vec<u8>, Khoa)>>> {
+    let ds: Vec<(u64, String)> = xa.liet_ke()?.into_iter().filter_map(|t| { let g = gio_cua_tep(&t)?; Some((if bang_ma { g.1 } else { g.0 }, t)) }).collect();
+    let Some(moi) = ds.iter().map(|x| x.0).max() else { return Ok(None) };
+    for (_, ten) in ds.iter().filter(|x| x.0 == moi) {
+        let tep = xa.tai(ten)?;
+        let c = ChiaKhoa::doc(&tep)?;
+        if let Ok(k) = if bang_ma { c.mo_bang_ma(chu) } else { c.mo_bang_mat_khau(chu) } { return Ok(Some(Some((tep, k)))); }
+    }
+    Ok(Some(None))
+}
+/// Gộp chìa khoá của máy này với kho xa rồi đăng bản mới nhất. Trả về tệp cần ghi xuống máy nếu máy kia vừa đổi gì.
+pub fn dong_bo_khoa(xa: &dyn KhoXa, cua_may: &[u8], khoa: &Khoa) -> Result<Option<KhoaMoi>> {
+    let co: Vec<String> = xa.liet_ke()?;
+    let goc = ChiaKhoa::doc(cua_may)?.gio();
+    let ten = |tep: &[u8]| if goc == (0, 0) && tep == cua_may { Ok(TEP_KHOA.to_string()) } else { ten_khoa(tep) };
+    let (ten_may, mut kq) = (ten(cua_may)?, KhoaMoi { tep: cua_may.into(), mat_khau: false, ma: false });
+    // Tệp của máy này đã ở đó thì khỏi tải lại các bản cũ hơn.
+    let da_co = goc != (0, 0) && co.contains(&ten_may);
+    for t in &co {
+        let Some(g) = gio_cua_tep(t) else { continue };
+        if (*t == ten_may && *t != TEP_KHOA) || (da_co && g.0 <= goc.0 && g.1 <= goc.1 && g != goc) { continue; }
+        if let Some(m) = gop_khoa(&kq.tep, &xa.tai(t)?, khoa).context("Drive đang giữ một sổ khác với sổ trên máy này")? { kq = KhoaMoi { mat_khau: m.mat_khau || kq.mat_khau, ma: m.ma || kq.ma, tep: m.tep }; }
+    }
+    let ten_moi = ten(&kq.tep)?;
+    // App 0.1.4 chỉ biết tên gốc, nên kho xa luôn phải có tệp mang tên đó.
+    for t in [TEP_KHOA, &ten_moi] { if !co.iter().any(|x| x == t) { xa.dang(t, &kq.tep)?; } }
+    Ok((kq.mat_khau || kq.ma).then_some(kq))
+}
+
+#[cfg(test)]
+mod kiem {
+    use super::*;
+    use crate::so;
+    use std::collections::BTreeMap;
+    fn kho(ten: &str) -> (PathBuf, Kho) {
+        let p = std::env::temp_dir().join(format!("sk-kho-{ten}-{}", uuid::Uuid::now_v7())); std::fs::create_dir_all(&p).unwrap();
+        let k = Kho::mo(&p.join("k.db"), [3; 32]).unwrap(); (p, k)
+    }
+    /// Khoá ngoại hoãn làm RELEASE hỏng đúng như khi đầy ổ lúc chốt.
+    #[test]
+    fn chot_hong_thi_khong_ket_trong_giao_dich() {
+        let (p, mut k) = kho("chot");
+        k.db.execute_batch("PRAGMA foreign_keys=ON; CREATE TABLE cha(x INTEGER PRIMARY KEY); CREATE TABLE con(x REFERENCES cha(x) DEFERRABLE INITIALLY DEFERRED);").unwrap();
+        let r = k.tron_goi(|k| { k.ghi("t", "o", Some("dang-do"))?; k.db.execute("INSERT INTO con VALUES(9)", [])?; Ok(()) });
+        assert!(r.is_err() && !k.trong_goi(), "phải lùi hẳn ra khỏi giao dịch");
+        assert_eq!(k.doc("t", "o").unwrap(), None);
+        k.ghi("t", "sau", Some("con")).unwrap(); drop(k);
+        let k = Kho::mo(&p.join("k.db"), [3; 32]).unwrap(); assert_eq!(k.doc("t", "sau").unwrap().as_deref(), Some("con"));
+        drop(k); let _ = std::fs::remove_dir_all(p);
+    }
+    #[test]
+    fn day_o_giua_luc_nhap_thi_khong_sot_dong_nao() {
+        let (p, mut k) = kho("day");
+        let ds: Vec<_> = (0..1500).map(|i| BTreeMap::from([("username".to_string(), format!("kenh{i}")), ("mail".into(), format!("m{}@x.com", i % 50))])).collect();
+        for tran in [60, 200, 400] {
+            k.db.query_row(&format!("PRAGMA max_page_count={tran}"), [], |_| Ok(())).unwrap();
+            let r = so::nhap(&mut k, "tk", &ds);
+            assert!(r.as_ref().is_err() || r.as_ref().is_ok_and(|r| r.them == 0 && !r.loi.is_empty()), "{r:?}");
+            assert!(!k.trong_goi()); assert_eq!(so::danh_sach(&k).unwrap().len(), 0, "trần {tran}");
+        }
+        k.db.query_row("PRAGMA max_page_count=1000000", [], |_| Ok(())).unwrap();
+        assert_eq!(so::nhap(&mut k, "tk", &ds).unwrap().them, 1500);
+        drop(k); let _ = std::fs::remove_dir_all(p);
+    }
 }

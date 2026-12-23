@@ -5,18 +5,23 @@ import { boDau, oCua } from "./loai";
 function dauNgan(chu: string): string {
   const dong = chu.split("\n").map((d) => d.replace(/\r$/, "")).filter((d) => d.trim()).slice(0, 20), dau = dong.slice(0, 5).join("\n");
   if (dau.includes("\t")) return "\t";
-  for (const d of dong) { const m = /[^\s|:;,]+@[\w.-]+?\.[a-z]{2,}(?:\.[a-z]{2,})?(-{2,}|\s*[|;:,]| +)/i.exec(d); if (m) return m[1].trim() || " "; }
-  return ["----", "|", ";", ","].find((c) => dau.includes(c)) ?? (dong.length > 0 && dong.every((d) => /^[^\s:]+:\S/.test(d) && !/^https?:/.test(d)) ? ":" : "\t");
+  for (const d of dong) { const m = /[^\s|:;,]+@[\w.-]+?\.[a-z]{2,}(?:\.[a-z]{2,})?"?(-{2,}|\s*[|;:,]| +)/i.exec(d); if (m) return m[1].trim() || " "; }
+  // Dấu nằm trong ngoặc kép là chữ của ô, không phải dấu ngăn.
+  const ngoai = dau.replace(/"[^"\n]*"/g, "");
+  return ["----", "|", ";", ","].find((c) => ngoai.includes(c)) ?? (dong.length > 0 && dong.every((d) => /^[^\s:]+:\S/.test(d) && !/^https?:/.test(d)) ? ":" : "\t");
 }
 /** Tách ô, hiểu dấu ngoặc kép của CSV và ô xuống dòng của Excel. */
 export function tach(chu: string): string[][] {
   const ngan = dauNgan(chu), kep = ["\t", ";", ","].includes(ngan);
   if (!kep) return chu.split("\n").filter((d) => d.trim()).map((d) => { const s = d.replace(/\r$/, ""); return ngan === " " ? s.trim().split(/ +/) : s.split(ngan); });
-  const ra: string[][] = []; let dong: string[] = [], o = "", trong = false;
-  for (let i = 0; i < chu.length; i++) {
+  const ra: string[][] = []; let dong: string[] = [], o = "", i = 0;
+  /** Dấu " mở ô chỉ tính khi có dấu đóng đứng ngay trước dấu ngăn hoặc cuối dòng, và đoạn ở giữa không trông như nhiều dòng của danh sách; không thì nó là một ký tự của mật khẩu. */
+  const nhieuDong = (x: string) => x.includes("\n") && x.includes(ngan);
+  const cuoiKep = (dauO: number) => { let j = dauO; for (j = chu.indexOf('"', j + 1); j >= 0; j = chu.indexOf('"', j + 2)) if (chu[j + 1] !== '"') return [ngan, "\r", "\n", undefined].includes(chu[j + 1]) && !nhieuDong(chu.slice(dauO + 1, j)) ? j : -1; return -1; };
+  for (; i < chu.length; i++) {
     const c = chu[i];
-    if (trong) { if (c === '"') { if (chu[i + 1] === '"') { o += '"'; i++; } else trong = false; } else o += c; }
-    else if (c === '"' && o === "") trong = true;
+    const het = c === '"' && o === "" ? cuoiKep(i) : -1;
+    if (het >= 0) { o = chu.slice(i + 1, het).replaceAll('""', '"'); i = het; }
     else if (c === ngan) { dong.push(o); o = ""; }
     else if (c === "\n") { dong.push(o); ra.push(dong); dong = []; o = ""; }
     else if (c !== "\r") o += c;
@@ -50,3 +55,5 @@ export function doan(l: Loai, bang: string[][]): { cot: string[]; coDau: boolean
   else { ra[0] = "ten"; if (rong > 1) ra[1] = l === "may" ? "ma_may" : "dia_chi"; }
   return { cot: ra, coDau: false, token: ra.some((_, i) => laToken(i)) };
 }
+/** Excel lưu số điện thoại thành số thì mất số 0 đầu; lõi cũng trả lại y như vậy khi nhập. */
+export const suaSdt = (v: string) => (/^[35789]\d{8}$/.test(v.trim()) ? "0" + v.trim() : v);

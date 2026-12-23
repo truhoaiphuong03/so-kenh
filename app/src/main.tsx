@@ -5,4 +5,6 @@ import "@fontsource/be-vietnam-pro/600.css";
 import "@fontsource/be-vietnam-pro/700.css";
 import "./kieu.css";
 import { App } from "./App";
+import { apMau, nhoMay, type Mau } from "./chung";
+apMau(nhoMay.doc<Mau>("mau", "may"));
 createRoot(document.getElementById("goc")!).render(<App />);

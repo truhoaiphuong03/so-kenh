@@ -209,3 +209,94 @@ fn nang_cau_truc_giu_du_lieu_va_loi_thi_quay_lai() {
     for _ in 0..10 { a.sao_luu("thu").unwrap(); std::thread::sleep(Duration::from_millis(2)); }
     assert_eq!(std::fs::read_dir(&luu).unwrap().filter(|e| e.as_ref().unwrap().path().extension().is_some_and(|x| x == "db")).count(), 7);
 }
+
+#[test]
+fn doi_mat_khau_chinh_roi_may_kia_nhan_theo() {
+    let (ck, dek, ma) = ChiaKhoa::tao("mat khau thu 123").unwrap(); let goc = serde_json::to_vec(&ck).unwrap();
+    assert!(ChiaKhoa::doi(&goc, &dek, Some("ngan"), false, 1000).is_err());
+    let (moi, m) = ChiaKhoa::doi(&goc, &dek, Some("mat khau moi 456"), false, 1000).unwrap(); assert!(m.is_none());
+    let c = ChiaKhoa::doc(&moi).unwrap();
+    assert!(c.mo_bang_mat_khau("mat khau moi 456").unwrap() == dek && c.mo_bang_ma(&ma).unwrap() == dek && c.mo_bang_mat_khau("mat khau thu 123").is_err());
+    // Đồng hồ chạy lùi thì bản đổi sau vẫn mới hơn.
+    let (moi2, m2) = ChiaKhoa::doi(&moi, &dek, None, true, 500).unwrap(); let c2 = ChiaKhoa::doc(&moi2).unwrap(); let m2 = m2.unwrap();
+    assert!(c2.gio().1 > c.gio().1 && c2.mo_bang_ma(&m2).unwrap() == dek && c2.mo_bang_ma(&ma).is_err() && c2.mo_bang_mat_khau("mat khau moi 456").unwrap() == dek);
+
+    let xa = Xa::default(); let nhan = |may: &[u8]| dong_bo_khoa(&xa, may, &dek).unwrap();
+    assert_eq!(nhan(&goc), None); assert_eq!(nhan(&moi), None);
+    let n = nhan(&goc).unwrap(); assert!(n.tep == moi && n.mat_khau && !n.ma, "máy kia phải nhận bản mới");
+    assert_eq!(xa.tep.borrow()[TEP_KHOA], goc, "tệp gốc giữ nguyên để bản app cũ vẫn đồng bộ được");
+    assert_eq!(nhan(&moi2), None); let n = nhan(&moi).unwrap(); assert!(n.tep == moi2 && !n.mat_khau && n.ma);
+    let mo_xa = |chu: &str, ma: bool| mo_tu_xa(&xa, chu, ma).unwrap().unwrap().map(|x| x.1);
+    assert!(mo_xa("mat khau moi 456", false) == Some(dek) && mo_xa(&m2, true) == Some(dek) && mo_xa("mat khau thu 123", false).is_none() && mo_xa(&ma, true).is_none());
+    assert!(mo_tu_xa(&Xa::default(), "x", false).unwrap().is_none());
+    // Sổ khác, hoặc tệp bị sửa trên Drive thì từ chối.
+    let (k2, d2, _) = ChiaKhoa::tao("mot quyen so khac").unwrap(); let khac = serde_json::to_vec(&k2).unwrap();
+    assert!(dong_bo_khoa(&xa, &khac, &d2).is_err());
+    let mut gia: serde_json::Value = serde_json::from_slice(&moi2).unwrap(); gia["doi"]["mk"] = 9_999_999.into(); gia["mat_khau"] = serde_json::to_value(&k2).unwrap()["mat_khau"].clone();
+    xa.tep.borrow_mut().insert("chia-khoa-0000009999999-0000000000000-aa.json".into(), serde_json::to_vec(&gia).unwrap());
+    assert!(dong_bo_khoa(&xa, &moi2, &dek).is_err());
+}
+
+#[test]
+fn doi_mat_khau_mot_may_doi_ma_may_kia_thi_giu_ca_hai() {
+    let (ck, dek, ma0) = ChiaKhoa::tao("mat khau thu 123").unwrap(); let goc = serde_json::to_vec(&ck).unwrap();
+    // Thử cả hai thứ tự: đổi mật khẩu trước hoặc sau khi máy kia tạo mã.
+    for (l_mk, l_ma) in [(1000, 2000), (2000, 1000), (1000, 1000)] {
+        let xa = Xa::default(); let (mut mac, mut win) = (goc.clone(), goc.clone());
+        let dong = |may: &mut Vec<u8>| { if let Some(n) = dong_bo_khoa(&xa, may, &dek).unwrap() { *may = n.tep; } };
+        dong(&mut mac); dong(&mut win);
+        mac = ChiaKhoa::doi(&mac, &dek, Some("mat khau moi 456"), false, l_mk).unwrap().0;
+        let (w, ma) = ChiaKhoa::doi(&win, &dek, None, true, l_ma).unwrap(); win = w; let ma = ma.unwrap();
+        for _ in 0..2 { dong(&mut mac); dong(&mut win); }
+        assert_eq!(mac, win); let c = ChiaKhoa::doc(&mac).unwrap();
+        assert!(c.mo_bang_mat_khau("mat khau moi 456").is_ok() && c.mo_bang_ma(&ma).is_ok() && c.mo_bang_mat_khau("mat khau thu 123").is_err() && c.mo_bang_ma(&ma0).is_err());
+        assert!(mo_tu_xa(&xa, &ma, true).unwrap().unwrap().is_some() && mo_tu_xa(&xa, "mat khau moi 456", false).unwrap().unwrap().is_some());
+    }
+    // Hai máy cùng đổi mật khẩu, trùng cả giờ: phải hoà về một bản.
+    let xa = Xa::default(); let (mut a, mut b) = (goc.clone(), goc.clone());
+    a = ChiaKhoa::doi(&a, &dek, Some("mat khau may mac"), false, 5000).unwrap().0; b = ChiaKhoa::doi(&b, &dek, Some("mat khau may win"), false, 5000).unwrap().0;
+    for _ in 0..3 { for may in [&mut a, &mut b] { if let Some(n) = dong_bo_khoa(&xa, may, &dek).unwrap() { *may = n.tep; } } }
+    assert_eq!(a, b);
+    // Đã đổi khoá từ trước rồi mới nối Drive: tệp gốc cũng phải có mặt cho app bản cũ.
+    let xa = Xa::default(); dong_bo_khoa(&xa, &a, &dek).unwrap(); assert!(xa.tep.borrow().contains_key(TEP_KHOA));
+}
+
+#[test]
+fn tep_so_mang_sang_may_khac_va_gop_hai_chieu() {
+    let t = Tam::moi(); let (ck, k, _) = ChiaKhoa::tao("mat khau thu 123").unwrap(); let ck = serde_json::to_vec(&ck).unwrap();
+    let (tam, f) = (t.0.join("nhap.tam"), t.0.join("so.sokenh"));
+    let mut a = Kho::mo(&t.0.join("a"), k).unwrap();
+    a.ghi("t", "mk", Some("BIMATRATDEDOTHAY")).unwrap(); a.ghi_cuc_bo("google", "TOKENRIENGCUAMAY").unwrap();
+    loi::tep::dong(&a, &ck, &tam, &f).unwrap();
+    let tho = std::fs::read(&f).unwrap(); assert!(!tam.exists() && !tho.windows(16).any(|w| w == b"BIMATRATDEDOTHAY" || w == b"TOKENRIENGCUAMAY"));
+    let (c, db) = loi::tep::mo(&f).unwrap(); assert_eq!(c, ck);
+    std::fs::write(t.0.join("b"), &db).unwrap(); let mut b = Kho::mo(&t.0.join("b"), k).unwrap();
+    assert!(b.doc("t", "mk").unwrap().as_deref() == Some("BIMATRATDEDOTHAY") && b.thiet_bi != a.thiet_bi && b.doc_cuc_bo("google").unwrap().is_none());
+    // Mỗi máy sửa một ít rồi gộp qua lại: ra cùng kết quả, gộp lần hai không thêm gì.
+    a.ghi("t", "ten", Some("a")).unwrap(); b.ghi("t", "sdt", Some("b")).unwrap();
+    loi::tep::dong(&b, &ck, &tam, &f).unwrap(); std::fs::write(&tam, loi::tep::mo(&f).unwrap().1).unwrap();
+    assert_eq!(a.gop(&tam).unwrap(), 1); assert_eq!(a.gop(&tam).unwrap(), 0);
+    loi::tep::dong(&a, &ck, &tam, &f).unwrap(); std::fs::write(&tam, loi::tep::mo(&f).unwrap().1).unwrap();
+    assert_eq!(b.gop(&tam).unwrap(), 1); assert_eq!(a.tat_ca().unwrap(), b.tat_ca().unwrap());
+    // Gộp bằng tệp rồi vẫn đồng bộ Drive được, máy thứ ba nhận đủ.
+    let xa = Xa::default(); a.dong_bo(&xa).unwrap(); b.dong_bo(&xa).unwrap();
+    let mut c = Kho::mo(&t.0.join("c"), k).unwrap(); c.dong_bo(&xa).unwrap(); assert_eq!(c.tat_ca().unwrap(), a.tat_ca().unwrap());
+    // Sổ khác, tệp lạ, tệp cụt.
+    let mut la = Kho::mo(&t.0.join("la"), ngau_nhien()).unwrap(); assert!(la.gop(&tam).unwrap_err().to_string().contains("sổ khác"));
+    std::fs::write(&f, b"xin chao").unwrap(); assert!(loi::tep::mo(&f).is_err());
+    std::fs::write(&f, &tho[..20]).unwrap(); assert!(loi::tep::mo(&f).is_err());
+    // Một bit sai giữa tệp cũng phải thấy ngay; kho hỏng thì soát ra.
+    let mut sai = tho.clone(); let giua = sai.len() / 2; sai[giua] ^= 1; std::fs::write(&f, &sai).unwrap(); assert!(loi::tep::mo(&f).unwrap_err().to_string().contains("hỏng"));
+    assert!(Kho::kiem_tep(&tam, &k).is_ok()); let mut b = std::fs::read(&tam).unwrap(); let n = b.len(); b[n - 2000] ^= 1; std::fs::write(&tam, &b).unwrap(); assert!(Kho::kiem_tep(&tam, &k).is_err());
+    assert!(std::fs::read_dir(&t.0).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().ends_with("sokenh.tam")));
+}
+
+#[test]
+fn sao_luu_giu_ca_tuan_va_thang() {
+    let ngay = |n: u64| 1_800_000_000_000 + n * 86_400_000;
+    let ds: Vec<u64> = (0..200).map(ngay).collect();
+    let g = giu_sao_luu(&ds);
+    assert!((193..200).all(|n| g.contains(&ngay(n))), "7 bản mới nhất");
+    assert!(g.len() <= 17 && g.iter().any(|x| *x < ngay(100)), "vẫn còn bản của mấy tháng trước");
+    assert_eq!(giu_sao_luu(&ds[..3]).len(), 3);
+}

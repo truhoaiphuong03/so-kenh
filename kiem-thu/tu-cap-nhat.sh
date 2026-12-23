@@ -30,6 +30,6 @@ chay() { "$A/Contents/MacOS/so-kenh" 2>&1 & P=$!; (sleep 10; kill $P 2>/dev/null
 cp "$T/sv/ban.tar.gz" "$T/that"; printf x >> "$T/sv/ban.tar.gz"
 echo "== tệp bị sửa"; chay; echo "bản trên đĩa: $(ban)"; [ "$(ban)" = 0.0.1 ]
 cp "$T/that" "$T/sv/ban.tar.gz"
-echo "== tệp đúng"; chay; echo "bản trên đĩa: $(ban)"; [ "$(ban)" = 0.0.2 ]
+echo "== tệp đúng"; chay | tee "$T/dung"; grep -q 'BAN 0.0.2 NHAN-KHOA true' "$T/dung"; echo "bản trên đĩa: $(ban)"; [ "$(ban)" = 0.0.2 ]
 echo "== mở lại bản mới"; chay | tee "$T/cuoi"; grep -q 'BAN 0.0.2 DU-LIEU-TU Some("0.0.1")' "$T/cuoi"
-echo "ĐẠT: tự cập nhật, dữ liệu còn nguyên"
+echo "ĐẠT: tự cập nhật, dữ liệu còn nguyên, bản mới nhận được khoá"

@@ -1,91 +1,115 @@
-import { useEffect, useState } from "react";
-import { lenh, type BanGhi, type Loai } from "../lenh";
-import { dung } from "../chung";
-import { hetHan, kenhDung, laHotmail, ngayVN, NHOM, noiToi, tenCua, tenO, TEN_LOAI, tienVN, TRANG_THAI, type O } from "../loai";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { lenh, type BanGhi, type DongLichSu, type Loai } from "../lenh";
+import { dung, thuong, TrangThaiChu, useChep } from "../chung";
+import { Bieu } from "../bieu";
+import { gioVN, hetHan, laHotmail, linkKenh, ngayVN, NHOM, noiToi, oCua, tenCua, tenO, TEN_LOAI, tienVN, tinhTrang, TRANG_THAI } from "../loai";
+import { CacThayDoi } from "./LichSu";
 
-export function TrangThaiChu({ k }: { k?: string }) { const x = k && TRANG_THAI[k] ? k : "dang_dung"; return <span className={"tt " + x}>{TRANG_THAI[x]}</span>; }
+/** Những ô cần lúc đăng nhập, luôn đứng đầu; ô chính còn thiếu thì hiện "Chưa có". */
+const DANG_NHAP: Record<Loai, { ten: string; o: string[]; can: string[] }> = {
+  tk: { ten: "Đăng nhập", o: ["username", "mat_khau", "khoa_2fa", "sdt", "ma_khoi_phuc"], can: ["username", "mat_khau"] },
+  mail: { ten: "Đăng nhập", o: ["dia_chi", "mat_khau", "khoa_2fa", "mail_khoi_phuc", "sdt", "ma_khoi_phuc"], can: ["mat_khau"] },
+  may: { ten: "Máy", o: ["ma_may", "loai", "vi_tri"], can: ["ma_may"] },
+  ip: { ten: "Kết nối", o: ["dia_chi", "tai_khoan", "mat_khau", "nha_cung_cap", "het_han"], can: ["dia_chi"] },
+};
 
 /** Bảng bên phải: xem hồ sơ, chép từng ô, thấy ngay nó nối với gì. */
 export function HoSo({ b }: { b: BanGhi }) {
-  const { chon, sua, lam, nap, bao, choMa } = dung();
-  const loai = b.loai as Loai;
-  const xoa = () => lam(async () => { await lenh.datXoa(b.id, true); await nap(); chon(null); bao(`Đã xoá ${tenCua(b)}`, { ten: "Hoàn tác", lam: () => void lam(async () => { await lenh.datXoa(b.id, false); await nap(); chon(b.id); }) }); });
+  const { so, chon, sua, xoa, lam, nap, choMa } = dung();
+  const loai = b.loai as Loai, dn = DANG_NHAP[loai], link = linkKenh(b), h = useRef<HTMLHeadingElement>(null);
+  const mail = loai === "tk" ? noiToi(so, b, "mail") : undefined, nhanMa = b.ket_noi ? b : mail?.ket_noi ? mail : undefined;
+  // Màn hẹp thì bảng bị che đi: đưa con trỏ vào hồ sơ để bàn phím không bị lạc.
+  useEffect(() => { const a = document.activeElement; if (!a || a === document.body || !a.checkVisibility()) h.current?.focus(); }, []);
+  const conLai = NHOM[loai].map((n) => ({ ten: n.ten, o: n.o.filter((o) => o.kieu !== "noi" && !["ten", "trang_thai", ...dn.o].includes(o.k) && b.o[o.k]) })).filter((n) => n.o.length);
   return <aside className="ho-so" aria-label={`Hồ sơ ${tenCua(b)}`}>
     <header>
-      <h1>{tenCua(b)}</h1>
-      {loai === "tk" && <p className="hang">{b.o.ten && b.o.username && <span>@{b.o.username}</span>}<TrangThaiChu k={b.o.trang_thai} /></p>}
-      {loai === "mail" && laHotmail(b.o.dia_chi) && <p><span className={"tt " + (b.ket_noi ? "noi" : "chua")}>{b.ket_noi ? "Nhận được mã" : "Chưa kết nối để nhận mã"}</span></p>}
+      <button className="vuong tran dong" aria-label="Đóng hồ sơ" title="Đóng (Esc)" onClick={() => chon(null)}><Bieu ten="dong" /></button>
+      <h1 ref={h} tabIndex={-1}>{tenCua(b)}</h1>
+      {(loai === "tk" || loai === "mail") && <div className="hang">
+        <select className={"tt-chon " + tinhTrang(b)} aria-label="Trạng thái" value={tinhTrang(b)} onChange={(e) => { const v = e.target.value; void lam(async () => { await lenh.luu(b.id, loai, { trang_thai: v }); await nap(); }, `Đã đổi trạng thái thành ${thuong(TRANG_THAI[v])}`); }}>{Object.entries(TRANG_THAI).map(([k, x]) => <option key={k} value={k}>{x}</option>)}</select>
+        {loai === "mail" && laHotmail(b.o.dia_chi) && <span className={"tt " + (b.ket_noi ? "noi" : "chua")}>{b.ket_noi ? "Nhận được mã" : "Chưa kết nối để nhận mã"}</span>}
+      </div>}
       {loai === "ip" && b.o.het_han && <p>{hetHan(b.o.het_han)}</p>}
       <div className="nut">
-        <button className="nho" onClick={() => sua(loai, b.id)}>Sửa</button>
-        {b.o.link && <button className="nho" onClick={() => lam(() => lenh.moLink(b.o.link))}>Mở kênh</button>}
-        <button className="nho nguy" onClick={xoa}>Xoá</button>
-        <button className="nho" style={{ marginLeft: "auto" }} onClick={() => chon(null)}>Đóng</button>
+        <button className="nho" onClick={() => sua(loai, b.id)}><Bieu ten="sua" co={16} />Sửa</button>
+        {link && <button className="nho" onClick={() => lam(() => lenh.moLink(link))}><Bieu ten="ra" co={16} />Mở kênh</button>}
+        <button className="nho nguy" onClick={() => xoa([b.id])}><Bieu ten="xoa" co={16} />Xoá</button>
       </div>
     </header>
     <div className="than">
       {b.trung.map((o) => <Trung key={o} b={b} o={o} />)}
-      <section><h3>{loai === "tk" ? "Đang nối với" : "Kênh đang dùng"}</h3>{loai === "tk" ? <NoiKenh b={b} /> : <NoiNguoc b={b} />}</section>
-      {b.ket_noi && <button className="chinh" onClick={() => choMa(b.id)}>Chờ mã từ mail này</button>}
-      {[...NHOM[loai]].sort((x, y) => Number(y.ten === "Đăng nhập") - Number(x.ten === "Đăng nhập")).map((n) => {
-        const ds = n.o.filter((o) => o.kieu !== "noi" && !["ten", "username", "trang_thai"].includes(o.k) && (b.o[o.k] || b.co.includes(o.k)));
-        return ds.length > 0 && <section key={n.ten}><h3>{n.ten}</h3><dl className="o">{ds.map((o) => <Dong key={o.k} b={b} o={o} />)}</dl></section>;
-      })}
-      <p className="nhat">Sửa lần cuối {new Date(b.sua_luc).toLocaleString("vi-VN")}</p>
+      <section><h2>{dn.ten}</h2><dl className="o">
+        {dn.o.map((k) => b.o[k] || b.co.includes(k) ? <DongO key={k} b={b} o={k} /> : dn.can.includes(k) && <Trong key={k} ten={tenO(loai, k)} />)}
+        {loai === "tk" && (mail ? <><DongO b={mail} o="dia_chi" ten="Mail" />{mail.co.includes("mat_khau") ? <DongO b={mail} o="mat_khau" ten="Mật khẩu mail" /> : <Trong ten="Mật khẩu mail" />}{mail.co.includes("khoa_2fa") && <Ma2fa b={mail} ten="Mã 2FA mail" />}</> : <Trong ten="Mail" />)}
+      </dl>{nhanMa && <button className="chinh cho-ma" onClick={() => choMa(nhanMa.id)}>Chờ mã gửi về {nhanMa === b ? "mail này" : "mail"}</button>}</section>
+      <section><h2>{loai === "tk" ? "Đang nối với" : "Kênh đang dùng"}</h2>{loai === "tk" ? <NoiKenh b={b} /> : <NoiNguoc b={b} />}</section>
+      {conLai.map((n) => <section key={n.ten}><h2>{n.ten}</h2><dl className="o">{n.o.map((o) => <DongO key={o.k} b={b} o={o.k} />)}</dl></section>)}
+      <LichSuRieng b={b} />
     </div>
   </aside>;
 }
+const Trong = ({ ten }: { ten: string }) => <div><dt>{ten}</dt><dd><span className="trong-o">Chưa có</span></dd></div>;
+
+function LichSuRieng({ b }: { b: BanGhi }) {
+  const [mo, setMo] = useState(false), [ds, setDs] = useState<DongLichSu[] | null>(null);
+  useEffect(() => { if (!mo) return; let s = true; lenh.lichSu(b.id, null).then((x) => { if (s) setDs(x); }, () => {}); return () => { s = false; }; }, [mo, b.id, b.sua_luc]);
+  return <details className="ls-rieng" onToggle={(e) => { if (e.target === e.currentTarget) setMo(e.currentTarget.open); }}><summary>Lịch sử hồ sơ, sửa lần cuối {gioVN(b.sua_luc)}</summary>{ds && <CacThayDoi ds={ds} rieng />}</details>;
+}
 
 function NoiKenh({ b }: { b: BanGhi }) {
-  const { so, chon, sua, choMa } = dung();
+  const { so, chon, sua } = dung();
   const muc = [["mail", "Mail"], ["mail_khoi_phuc", "Dự phòng"], ["may", "Máy"], ["ip", "IP"]] as const;
   return <ul className="day-noi">{muc.map(([k, ten]) => {
     const x = noiToi(so, b, k);
     if (!x && k === "mail_khoi_phuc") return null;
     return <li key={k} className={x ? "" : "trong"}><span className="dau-cam" /><span className="nhat">{ten}</span>
-      {x ? <button className="chu cat" onClick={() => chon(x.id)}>{tenCua(x)}</button> : <button className="chu" onClick={() => sua("tk", b.id)}>Chưa có, thêm vào</button>}
-      {x?.ket_noi && <button className="nho" onClick={() => choMa(x.id)}>Chờ mã</button>}
+      {x ? <button className="chu cat" title={tenCua(x)} onClick={() => chon(x.id)}>{tenCua(x)}</button> : <button className="chu" aria-label={`Thêm ${ten.toLowerCase()} cho kênh`} onClick={() => sua("tk", b.id)}>Chưa có, thêm vào</button>}
+      {x?.loai === "ip" && x.o.het_han && <span className="nhat">{hetHan(x.o.het_han)}</span>}
     </li>;
   })}</ul>;
 }
 function NoiNguoc({ b }: { b: BanGhi }) {
-  const { so, chon } = dung();
-  const ds = kenhDung(so, b.id);
+  const { dungBoi, chon } = dung(), ds = dungBoi(b.id);
   if (!ds.length) return <p className="nhat">Chưa kênh nào dùng {TEN_LOAI[b.loai as Loai]} này.</p>;
-  return <ul className="day-noi">{ds.map((x) => <li key={x.id}><span className="dau-cam" /><span className="nhat">Kênh</span><button className="chu cat" onClick={() => chon(x.id)}>{tenCua(x)}</button><TrangThaiChu k={x.o.trang_thai} /></li>)}</ul>;
+  return <ul className="day-noi kenh">{ds.map((x) => <li key={x.id}><span className="dau-cam" /><button className="chu cat" title={tenCua(x)} onClick={() => chon(x.id)}>{tenCua(x)}</button><TrangThaiChu k={x.o.trang_thai} /></li>)}</ul>;
 }
 
-function Dong({ b, o }: { b: BanGhi; o: O }) {
-  const { lam } = dung();
+const NutBieu = ({ ten, bieu, lam }: { ten: string; bieu: "xem" | "an" | "chep"; lam: () => void }) => <button className="vuong tran" aria-label={ten} title={ten} onClick={lam}><Bieu ten={bieu} /></button>;
+
+/** Một ô của hồ sơ `b`; `b` có thể là mail mà kênh đang nối tới. */
+function DongO({ b, o, ten }: { b: BanGhi; o: string; ten?: string }) {
+  const { lam } = dung(), chep = useChep();
   const [ro, setRo] = useState<string | null>(null);
   // Tự ẩn sau 30 giây, và ẩn ngay khi hồ sơ đổi.
   useEffect(() => { setRo(null); }, [b.sua_luc]);
   useEffect(() => { if (ro === null) return; const t = setTimeout(() => setRo(null), 30_000); return () => clearTimeout(t); }, [ro]);
-  if (o.k === "khoa_2fa") return <Ma2fa b={b} />;
-  const kin = o.kieu === "bi_mat", v = b.o[o.k];
-  return <div><dt>{o.ten}</dt>
-    <dd className={kin ? "kin" : ""}>{kin ? ro ?? "••••••••" : o.kieu === "ngay" ? ngayVN(v) : o.kieu === "tien" ? tienVN(v) : v}</dd>
+  if (o === "khoa_2fa") return <Ma2fa b={b} />;
+  const x = oCua(b.loai as Loai).find((y) => y.k === o)!, kin = x.kieu === "bi_mat", v = b.o[o], nhan = ten ?? x.ten;
+  let chu: ReactNode = v;
+  if (kin) chu = ro ?? "••••••••"; else if (x.kieu === "ngay") chu = ngayVN(v); else if (x.kieu === "tien") chu = tienVN(v); else if (o === "username") chu = "@" + v;
+  return <div className={x.kieu === "dai" ? "dai" : ""}><dt>{nhan}</dt><dd className={kin && ro !== null ? "kin" : ""}>{chu}</dd>
     <span className="viec">
-      {kin && <button className="nho tran" aria-label={`${ro === null ? "Xem" : "Ẩn"} ${o.ten}`} onClick={() => ro !== null ? setRo(null) : lam(async () => setRo(await lenh.biMat(b.id, o.k)))}>{ro === null ? "Xem" : "Ẩn"}</button>}
-      {o.kieu !== "dai" && <button className="nho tran" aria-label={`Chép ${o.ten}`} onClick={() => lam(() => (kin ? lenh.chepBiMat(b.id, o.k) : lenh.chep(v)), kin ? `Đã chép ${o.ten.toLowerCase()}, tự xoá sau 30 giây` : `Đã chép ${o.ten.toLowerCase()}`)}>Chép</button>}
+      {kin && <NutBieu ten={`${ro === null ? "Xem" : "Ẩn"} ${thuong(nhan)}`} bieu={ro === null ? "xem" : "an"} lam={() => { if (ro !== null) setRo(null); else void lam(async () => setRo(await lenh.biMat(b.id, o))); }} />}
+      <NutBieu ten={`Chép ${thuong(nhan)}`} bieu="chep" lam={() => chep(b, o)} />
     </span></div>;
 }
 
+/** Mã 2FA: đếm giờ ngay tại đây, hết 30 giây mới hỏi lõi mã mới. */
 export function Ma2fa({ b, ten = "Mã 2FA" }: { b: BanGhi; ten?: string }) {
-  const { lam } = dung();
-  const [m, setM] = useState<{ ma: string; con: number } | null>(null), [mo, setMo] = useState(false);
+  const chep = useChep();
+  const [m, setM] = useState<{ ma: string; con: number; het: number } | null>(null), [mo, setMo] = useState(false), [con, setCon] = useState(0);
   useEffect(() => {
     if (!mo) return setM(null);
-    let song = true;
-    const lay = () => lenh.ma2fa(b.id).then((x) => song && setM(x), () => song && setMo(false));
-    void lay(); const t = setInterval(lay, 1000);
+    let song = true, dang = false, het = 0;
+    const lay = async () => { if (dang) return; dang = true; try { const x = await lenh.ma2fa(b.id); if (song) { het = Date.now() + x.con * 1000; setM({ ...x, het }); setCon(x.con); } } catch { if (song) setMo(false); } dang = false; };
+    void lay(); const t = setInterval(() => { if (!het) return; const c = Math.ceil((het - Date.now()) / 1000); setCon(Math.max(0, c)); if (c <= 0) void lay(); }, 1000);
     return () => { song = false; clearInterval(t); };
   }, [mo, b.id, b.sua_luc]);
-  return <div><dt className="cat">{ten}</dt>
-    <dd className="so">{m ? <><mark><b>{m.ma.slice(0, 3)} {m.ma.slice(3)}</b></mark><span className="dem-giay" title={`Còn ${m.con} giây`}><i style={{ width: `${(m.con / 30) * 100}%` }} /></span></> : "••• •••"}</dd>
+  return <div><dt className="cat" title={ten}>{ten}</dt>
+    <dd className="so">{m ? <><mark><b>{m.ma.slice(0, 3)} {m.ma.slice(3)}</b></mark><span className="dem-giay" title={`Còn ${con} giây`}><i style={{ width: `${(con / 30) * 100}%` }} /></span></> : "••• •••"}</dd>
     <span className="viec">
-      <button className="nho tran" aria-label={`${mo ? "Ẩn" : "Xem"} mã 2FA của ${tenCua(b)}`} onClick={() => setMo(!mo)}>{mo ? "Ẩn" : "Xem"}</button>
-      <button className="nho tran" aria-label={`Chép mã 2FA của ${tenCua(b)}`} onClick={() => lam(() => lenh.chepBiMat(b.id, "ma_2fa"), "Đã chép mã 2FA, tự xoá sau 30 giây")}>Chép</button>
+      <NutBieu ten={`${mo ? "Ẩn" : "Xem"} mã 2FA của ${tenCua(b)}`} bieu={mo ? "an" : "xem"} lam={() => setMo(!mo)} />
+      <NutBieu ten={`Chép mã 2FA của ${tenCua(b)}`} bieu="chep" lam={() => chep(b, "ma_2fa")} />
     </span></div>;
 }
 
@@ -93,8 +117,8 @@ function Trung({ b, o }: { b: BanGhi; o: string }) {
   const { lam, nap } = dung();
   const [ds, setDs] = useState<(string | null)[] | null>(null);
   const ten = tenO(b.loai as Loai, o);
-  return <section className="trung"><h3 className="do">{ten} bị sửa khác nhau ở hai máy</h3>
-    {!ds ? <button onClick={() => lam(async () => setDs(await lenh.trung(b.id, o)))}>Xem và chọn</button>
-      : <ul>{[...new Set(ds)].map((x, i) => <li key={i}><span className="kin">{x ?? "(đã xoá)"}</span><button className="nho" onClick={() => lam(async () => { await lenh.luu(b.id, b.loai, { [o]: x }); await nap(); }, `Đã chọn ${ten.toLowerCase()}`)}>Dùng cái này</button></li>)}</ul>}
+  return <section className="trung"><h2 className="do">{ten} bị sửa khác nhau ở hai máy</h2>
+    {!ds ? <div><button onClick={() => lam(async () => setDs(await lenh.trung(b.id, o)))}>Xem và chọn</button></div>
+      : <ul>{[...new Set(ds)].map((x, i) => <li key={i}><span className="kin">{x ?? "(đã xoá)"}</span><button className="nho" onClick={() => lam(async () => { await lenh.luu(b.id, b.loai, { [o]: x }); await nap(); }, `Đã chọn ${thuong(ten)}`)}>Dùng cái này</button></li>)}</ul>}
   </section>;
 }

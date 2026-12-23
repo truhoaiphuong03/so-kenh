@@ -5,7 +5,7 @@ use std::path::Path;
 
 pub const TEP: &str = "nho-may-nay";
 pub fn che_do(d: &Path) -> Option<String> { std::fs::read_to_string(d.join(TEP)).ok() }
-pub fn dat_che_do(d: &Path, tu_mo: bool) -> Result<()> { super::ghi_chac(&d.join(TEP), if tu_mo { b"mo" } else { b"khoa" }) }
+pub fn dat_che_do(d: &Path, tu_mo: bool) -> Result<()> { loi::tep::ghi_chac(&d.join(TEP), if tu_mo { &b"mo"[..] } else { &b"khoa"[..] }) }
 pub fn thanh_khoa(b: Vec<u8>) -> Result<[u8; 32]> { b.try_into().map_err(|_| anyhow!("khoá đã nhớ bị hỏng")) }
 
 #[cfg(not(test))]

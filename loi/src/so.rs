@@ -2,20 +2,23 @@
 use crate::{kho::Kho, ma2fa};
 use anyhow::{bail, ensure, Context, Result};
 use serde::Serialize;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 pub type O = BTreeMap<String, Option<String>>;
 
 /// Ô của từng loại. Thêm ô mới thì thêm vào đây và app/src/loai.ts.
 const LOAI: &[(&str, &[&str])] = &[
     ("tk", &["ten", "username", "id_kenh", "link", "nhom", "trang_thai", "mail", "mail_khoi_phuc", "sdt", "mat_khau", "khoa_2fa", "ma_khoi_phuc", "may", "ip", "ngay_tao", "ngay_mua", "noi_mua", "gia", "ghi_chu"]),
-    ("mail", &["dia_chi", "mat_khau", "khoa_2fa", "ma_khoi_phuc", "mail_khoi_phuc", "sdt", "ngay_mua", "noi_mua", "gia", "ghi_chu"]),
+    ("mail", &["dia_chi", "trang_thai", "mat_khau", "khoa_2fa", "ma_khoi_phuc", "mail_khoi_phuc", "sdt", "ngay_mua", "noi_mua", "gia", "ghi_chu"]),
     ("may", &["ten", "ma_may", "loai", "vi_tri", "ghi_chu"]),
     ("ip", &["ten", "dia_chi", "tai_khoan", "mat_khau", "nha_cung_cap", "het_han", "ghi_chu"]),
     ("cai_dat", &["ms_client_id"]),
     ("thiet_bi", &["ten"]),
 ];
 pub const CAI_DAT: &str = "cai_dat:chung";
+/// Ô liên kết của kênh → (loại hồ sơ, ô chứa tên của loại đó).
+const NOI: [(&str, &str, &str); 4] = [("mail", "mail", "dia_chi"), ("mail_khoi_phuc", "mail", "dia_chi"), ("may", "may", "ten"), ("ip", "ip", "ten")];
+pub fn cac_o(loai: &str) -> &'static [&'static str] { LOAI.iter().find(|x| x.0 == loai).map_or(&[], |x| x.1) }
 const TRANG_THAI: &[&str] = &["dang_dung", "can_xac_minh", "bi_khoa", "ngung"];
 /// Không đưa ra danh sách hay lịch sử; chỉ đọc từng ô khi người dùng bấm xem hoặc chép.
 pub fn la_bi_mat(o: &str) -> bool { matches!(o, "mat_khau" | "khoa_2fa" | "ma_khoi_phuc" | "refresh_token") }
@@ -73,15 +76,32 @@ fn ngay(s: &str) -> Result<String> {
     Ok(format!("{n:04}-{t:02}-{d:02}"))
 }
 
+/// Số tiền đồng. Dấu . hoặc , chỉ là dấu nghìn khi theo sau đúng 3 chữ số; phần lẻ 1–2 chữ số thì bỏ. Số lẻ của ô Excel kiểu số đã được làm tròn từ lúc đọc tệp.
+fn gia(v: &str) -> Result<String> {
+    let s: String = v.chars().filter(|c| !c.is_whitespace() && !matches!(c, 'đ' | 'Đ' | '₫')).collect();
+    let (mut than, dau) = (s.as_str(), |c: char| c == '.' || c == ',');
+    if let Some(i) = s.rfind(dau).filter(|i| (2..=3).contains(&(s.len() - i))) { if !s[..i].contains(&s[i..=i]) { than = &s[..i]; } }
+    let nhom: Vec<&str> = than.split(dau).collect();
+    let dung = s.chars().all(|c| c.is_ascii_digit() || dau(c)) && !nhom[0].is_empty() && (nhom.len() == 1 || nhom[0].len() <= 3) && nhom[1..].iter().all(|n| n.len() == 3);
+    ensure!(dung, "giá “{v}” không phải số tiền");
+    let so = nhom.concat();
+    Ok(match so.trim_start_matches('0') { "" => "0".into(), x => x.into() })
+}
+
 /// Làm sạch một ô; chuỗi rỗng = xoá ô. Mật khẩu giữ nguyên từng ký tự.
 fn sach(o: &str, v: &str) -> Result<Option<String>> {
     if o == "mat_khau" { return Ok((!v.is_empty()).then(|| v.to_string())); }
     let v = v.trim();
     if v.is_empty() { return Ok(None); }
     Ok(Some(match o {
-        "username" => v.trim_end_matches('/').rsplit('/').next().unwrap_or(v).split('?').next().unwrap_or(v).trim_start_matches('@').to_lowercase(),
+        "username" => {
+            let u = v.trim_end_matches('/').rsplit('/').next().unwrap_or(v).split('?').next().unwrap_or(v).trim_start_matches('@').to_lowercase();
+            // “@” hay link không có tên: coi như trống, không thì nhiều kênh bị gom làm một.
+            if u.is_empty() { return Ok(None); }
+            u
+        }
         "ngay_tao" | "ngay_mua" | "het_han" => ngay(v)?,
-        "gia" => { let s: String = v.chars().filter(char::is_ascii_digit).collect(); ensure!(!s.is_empty() && v.chars().all(|c| c.is_ascii_digit() || " .,đ₫".contains(c)), "giá “{v}” không phải số tiền"); s }
+        "gia" => gia(v)?,
         "khoa_2fa" => { ma2fa::kiem(v)?; v.into() }
         "trang_thai" => { ensure!(TRANG_THAI.contains(&v), "trạng thái lạ: {v}"); v.into() }
         "link" => { ensure!(v.starts_with("https://"), "link phải bắt đầu bằng https://"); v.into() }
@@ -95,6 +115,7 @@ pub fn luu(k: &mut Kho, id: Option<&str>, loai: &str, o: &O) -> Result<String> {
     let id = id.map_or_else(|| format!("{loai}:{}", uuid::Uuid::now_v7().simple()), String::from);
     let (l, cho_phep) = loai_cua(&id)?;
     ensure!(l == loai, "sai loại hồ sơ");
+    ensure!(moi || k.doc(&id, "xoa")?.is_none(), "hồ sơ này vừa bị xoá, hãy khôi phục ở Lịch sử rồi sửa lại");
     let mut ghi: Vec<(&str, Option<String>)> = vec![];
     for (ten, v) in o {
         ensure!(cho_phep.contains(&ten.as_str()), "ô lạ: {ten}");
@@ -118,22 +139,42 @@ pub fn luu(k: &mut Kho, id: Option<&str>, loai: &str, o: &O) -> Result<String> {
     Ok(id)
 }
 
-/// Lưu kênh kèm liên kết ghi bằng tên: có sẵn thì nối, chưa có thì tạo. Lưu hỏng thì không tạo gì.
+/// Đổi liên kết ghi bằng tên thành mã hồ sơ: có sẵn thì nối, chưa có thì tạo.
+fn giai_noi(k: &mut Kho, o: &O, noi: &BTreeMap<String, String>) -> Result<O> {
+    let mut o = o.clone();
+    if noi.is_empty() { return Ok(o); }
+    let mut ds: Vec<(String, String, Vec<String>)> = danh_sach(k)?.into_iter().filter(|b| !b.xoa).map(|b| (b.loai, b.id, ["ten", "dia_chi", "ma_may"].iter().filter_map(|c| b.o.get(*c).map(|x| x.to_lowercase())).collect())).collect();
+    for (cot, ten) in noi {
+        let (l, o_ten) = NOI.iter().find(|x| x.0 == cot).map(|x| (x.1, x.2)).with_context(|| format!("liên kết lạ: {cot}"))?;
+        let t = ten.trim().to_lowercase();
+        let v = if t.is_empty() { None } else {
+            // Trùng tên được ưu tiên hơn trùng mã máy hay địa chỉ.
+            Some(match ds.iter().filter(|x| x.0 == l && x.2.contains(&t)).min_by_key(|x| x.2.iter().position(|y| *y == t)) {
+                Some(x) => x.1.clone(),
+                None => { let id = luu(k, None, l, &BTreeMap::from([(o_ten.to_string(), Some(ten.clone()))]))?; ds.push((l.into(), id.clone(), vec![t])); id }
+            })
+        };
+        o.insert(cot.clone(), v);
+    }
+    Ok(o)
+}
+
+/// Lưu kênh kèm liên kết ghi bằng tên. Lưu hỏng thì không tạo gì.
 pub fn luu_noi(k: &mut Kho, id: Option<&str>, loai: &str, o: &O, noi: &BTreeMap<String, String>) -> Result<String> {
+    k.tron_goi(|k| { let o = giai_noi(k, o, noi)?; luu(k, id, loai, &o) })
+}
+/// Đổi cùng các ô cho nhiều hồ sơ cùng loại: được cả hoặc không gì cả. Hồ sơ máy kia vừa xoá thì bỏ qua; trả về số đã đổi.
+pub fn luu_nhieu(k: &mut Kho, ids: &[String], loai: &str, o: &O, noi: &BTreeMap<String, String>) -> Result<usize> {
     k.tron_goi(|k| {
-        let mut o = o.clone();
-        for (cot, ten) in noi {
-            let (l, o_ten) = match cot.as_str() { "mail" | "mail_khoi_phuc" => ("mail", "dia_chi"), "may" => ("may", "ten"), "ip" => ("ip", "ten"), _ => bail!("liên kết lạ: {cot}") };
-            let t = ten.trim().to_lowercase();
-            let v = if t.is_empty() { None } else {
-                let co = danh_sach(k)?.into_iter().find(|b| b.loai == l && !b.xoa && ["ten", "dia_chi", "ma_may"].iter().any(|c| b.o.get(*c).is_some_and(|x| x.to_lowercase() == t)));
-                Some(match co { Some(b) => b.id, None => luu(k, None, l, &BTreeMap::from([(o_ten.to_string(), Some(ten.clone()))]))? })
-            };
-            o.insert(cot.clone(), v);
-        }
-        luu(k, id, loai, &o)
+        let mut con = vec![];
+        for id in ids { if k.doc(id, "xoa")?.is_none() { con.push(id); } }
+        if con.is_empty() { return Ok(0); }
+        let o = giai_noi(k, o, noi)?;
+        for id in &con { luu(k, Some(id), loai, &o)?; }
+        Ok(con.len())
     })
 }
+pub fn dat_xoa_nhieu(k: &mut Kho, ids: &[String], xoa: bool) -> Result<()> { k.tron_goi(|k| ids.iter().try_for_each(|id| dat_xoa(k, id, xoa))) }
 
 pub fn dat_xoa(k: &mut Kho, id: &str, xoa: bool) -> Result<()> { loai_cua(id)?; k.ghi_nhieu(id, &[("xoa", xoa.then_some("1"))]).map(|_| ()) }
 
@@ -171,53 +212,145 @@ pub fn tra_lai(k: &mut Kho, hlc: &str) -> Result<()> {
     k.ghi_nhieu(&t.ban_ghi, &[(&t.o, t.gia_tri.as_deref())]).map(|_| ())
 }
 
+/// Ô trong danh sách khác với sổ; sổ được giữ nguyên.
+#[derive(Serialize, Debug, PartialEq)]
+pub struct Khac { pub ten: String, pub loai: String, pub o: String }
 #[derive(Serialize, Default, Debug)]
-pub struct KetQuaNhap { pub them: usize, pub bo_qua: Vec<String>, pub loi: Vec<String> }
+pub struct KetQuaNhap { pub them: usize, pub bo_sung: usize, pub bo_qua: Vec<String>, pub khac: Vec<Khac>, pub loi: Vec<String> }
+
+/// So với hồ sơ có sẵn: (ô đang trống sẽ điền được, tên các ô đang có giá trị khác).
+fn so_o(k: &Kho, id: &str, o: &O) -> Result<(O, Vec<String>)> {
+    let (mut them, mut khac) = (O::new(), vec![]);
+    for (c, v) in o {
+        let Some(v) = v.as_deref().map(|v| sach(c, v)).transpose()?.flatten() else { continue };
+        match k.doc(id, c)? {
+            // Máy này xoá, máy kia sửa: đang chờ người dùng chọn, không phải ô trống.
+            None if la_bi_mat(c) && !k.trung(id, c)?.is_empty() => khac.push(c.clone()),
+            None => { them.insert(c.clone(), Some(v)); }
+            Some(cu) if cu == v || (!la_bi_mat(c) && cu.to_lowercase() == v.to_lowercase()) => {}
+            Some(_) => khac.push(c.clone()),
+        }
+    }
+    Ok((them, khac))
+}
+/// Ô nói hồ sơ đó là của ai. Khác một ô trong số này nghĩa là hai tài khoản khác nhau.
+const DINH_DANH: [&str; 6] = ["username", "id_kenh", "mail", "dia_chi", "ten", "ma_may"];
+
+/// Hồ sơ đang có, tra theo (loại, ô, giá trị viết thường).
+#[derive(Default)]
+struct Tra(HashMap<(String, String, String), Vec<String>>);
+impl Tra {
+    fn them(&mut self, loai: &str, o: &str, v: &str, id: &str) {
+        let ds = self.0.entry((loai.into(), o.into(), v.trim().to_lowercase())).or_default();
+        if !ds.iter().any(|x| x == id) { ds.push(id.into()); }
+    }
+    fn tim(&self, loai: &str, o: &str, v: Option<&String>) -> &[String] { v.and_then(|v| self.0.get(&(loai.into(), o.into(), v.trim().to_lowercase()))).map_or(&[], |x| x) }
+    /// Hồ sơ mà một liên kết ghi bằng tên trỏ tới.
+    fn noi(&self, loai: &str, v: &String) -> Option<&String> { ["ten", "dia_chi", "ma_may"].iter().find_map(|o| self.tim(loai, o, Some(v)).first()) }
+}
 
 /// Nhập danh sách. Ô liên kết (mail, máy, IP) ghi bằng tên: có sẵn thì nối, chưa có thì tạo.
-/// Dòng trùng với hồ sơ đang có thì bỏ qua, không ghi đè. Có dòng lỗi thì không nhập dòng nào.
+/// Hồ sơ đã có thì chỉ điền ô còn trống, không ghi đè; dòng rõ là của tài khoản khác thì không điền gì.
+/// Có dòng lỗi thì không nhập dòng nào.
 pub fn nhap(k: &mut Kho, loai: &str, dong: &[BTreeMap<String, String>]) -> Result<KetQuaNhap> {
     ensure!(["tk", "mail", "may", "ip"].contains(&loai), "không nhập được loại này");
     let mut kq = KetQuaNhap::default();
-    // (loại, tên viết thường) → mã hồ sơ
-    let mut co: HashMap<(String, String), String> = HashMap::new();
+    let (mut tra, mut song) = (Tra::default(), HashSet::<String>::new());
     for b in danh_sach(k)?.into_iter().filter(|b| !b.xoa) {
-        for o in ["username", "ten", "dia_chi", "ma_may"] { if let Some(v) = b.o.get(o) { co.entry((b.loai.clone(), v.to_lowercase())).or_insert(b.id.clone()); } }
+        for (o, v) in &b.o { if ["username", "ten", "dia_chi", "ma_may"].contains(&o.as_str()) { tra.them(&b.loai, o, v, &b.id); } }
+        song.insert(b.id);
     }
     let r = k.tron_goi(|k| {
         for (i, d) in dong.iter().enumerate() {
-            let mut lam = || -> Result<()> {
-                let mut o: O = BTreeMap::new();
-                for (ten, v) in d { if ten != "mat_khau_mail" && !v.trim().is_empty() { o.insert(ten.clone(), Some(v.clone())); } }
-                if o.is_empty() { return Ok(()); }
-                let chinh: &[&str] = match loai { "tk" => &["username", "ten"], "mail" => &["dia_chi"], _ => &["ten"] };
-                let ten = chinh.iter().find_map(|c| o.get(*c).cloned().flatten().and_then(|v| sach(c, &v).ok().flatten()));
-                if let Some(t) = &ten { if co.contains_key(&(loai.to_string(), t.to_lowercase())) { kq.bo_qua.push(t.clone()); return Ok(()); } }
-                if loai == "tk" {
-                    for (cot, l, o_ten) in [("mail", "mail", "dia_chi"), ("mail_khoi_phuc", "mail", "dia_chi"), ("may", "may", "ten"), ("ip", "ip", "ten")] {
-                        let Some(Some(v)) = o.get(cot).cloned() else { continue };
-                        let khoa = (l.to_string(), v.trim().to_lowercase());
-                        let id = match co.get(&khoa) { Some(id) => id.clone(), None => {
-                            let mut m: O = BTreeMap::from([(o_ten.to_string(), Some(v))]);
-                            if cot == "mail" { if let Some(p) = d.get("mat_khau_mail") { m.insert("mat_khau".into(), Some(p.clone())); } }
-                            let id = luu(k, None, l, &m)?; co.insert(khoa, id.clone()); id
-                        } };
-                        o.insert(cot.into(), Some(id));
-                    }
-                    o.entry("trang_thai".into()).or_insert(Some("dang_dung".into()));
-                }
-                let id = luu(k, None, loai, &o)?;
-                if let Some(t) = ten { co.insert((loai.into(), t.to_lowercase()), id); }
-                kq.them += 1;
-                Ok(())
-            };
-            if let Err(e) = lam() { kq.loi.push(format!("Dòng {}: {e:#}", i + 1)); }
+            if let Err(e) = nhap_dong(k, loai, d, &mut tra, &mut song, &mut kq) {
+                // Ổ đầy thì SQLite tự huỷ cả giao dịch: đi tiếp là các dòng sau được ghi lẻ.
+                if !k.trong_goi() { kq.loi.clear(); return Err(e); }
+                kq.loi.push(format!("Dòng {}: {e:#}", i + 1));
+            }
         }
         ensure!(kq.loi.is_empty(), "có dòng lỗi");
         Ok(())
     });
-    if r.is_err() { if kq.loi.is_empty() { r?; } kq.them = 0; kq.bo_qua.clear(); }
+    if r.is_err() { if kq.loi.is_empty() { r?; } kq = KetQuaNhap { loi: kq.loi, ..Default::default() }; }
     Ok(kq)
+}
+
+fn nhap_dong(k: &mut Kho, loai: &str, d: &BTreeMap<String, String>, tra: &mut Tra, song: &mut HashSet<String>, kq: &mut KetQuaNhap) -> Result<()> {
+    let mut o: O = d.iter().filter(|(t, v)| *t != "mat_khau_mail" && !v.trim().is_empty()).map(|(t, v)| (t.clone(), Some(v.clone()))).collect();
+    let mk_mail = d.get("mat_khau_mail").filter(|p| loai == "tk" && !p.trim().is_empty());
+    if o.is_empty() && mk_mail.is_none() { return Ok(()); }
+    // Excel lưu số điện thoại thành số thì mất số 0 đầu.
+    if let Some(Some(s)) = o.get_mut("sdt") { let t = s.trim(); if t.len() == 9 && t.bytes().all(|c| c.is_ascii_digit()) && t.starts_with(['3', '5', '7', '8', '9']) { *s = format!("0{t}"); } }
+    let lay = |c: &str| -> Result<Option<String>> { Ok(o.get(c).and_then(|v| v.as_deref()).map(|v| sach(c, v)).transpose()?.flatten()) };
+    let (user, ten, dc, ma) = (lay("username")?, lay("ten")?, lay("dia_chi")?, lay("ma_may")?);
+    let goi = user.clone().or(if loai == "mail" { dc.clone() } else { ten.clone() }).or(ma.clone()).unwrap_or_default();
+    let san: Option<String> = match loai {
+        // Có username thì chỉ tin username: tên kênh có thể trùng với kênh khác.
+        "tk" if user.is_some() => tra.tim("tk", "username", user.as_ref()).first(),
+        "tk" => { let ds = tra.tim("tk", "ten", ten.as_ref()); ensure!(ds.len() < 2, "có {} kênh cùng tên “{goi}”, hãy thêm username cho dòng này", ds.len()); ds.first() }
+        "mail" => tra.tim("mail", "dia_chi", dc.as_ref()).first(),
+        _ => { let (t, m) = (tra.tim(loai, "ten", ten.as_ref()), tra.tim(loai, "ma_may", ma.as_ref())); t.iter().find(|x| m.contains(x)).or(t.first()).or(m.first()) }
+    }.cloned();
+    let mut noi = vec![];
+    if loai == "tk" { for (cot, l, o_ten) in NOI { if let Some(Some(v)) = o.remove(cot) { noi.push((cot, l, o_ten, v)); } } }
+    // Mật khẩu mail mà dòng không ghi mail: điền vào mail kênh đang nối; không có mail nào thì báo, không bỏ im lặng.
+    let mail_le = match mk_mail {
+        Some(p) if !noi.iter().any(|n| n.0 == "mail") => {
+            let m = match &san { Some(id) => k.doc(id, "mail")?.filter(|m| song.contains(m)), None => None };
+            Some((m.context("có mật khẩu mail nhưng thiếu địa chỉ mail")?, p))
+        }
+        _ => None,
+    };
+
+    // Hồ sơ có sẵn: so hết đã rồi mới ghi. Liên kết tới hồ sơ đã xoá coi như trống, nên nối lại được.
+    let mut dien = false;
+    if let Some(id) = &san {
+        let mut khac = vec![];
+        let mut con = vec![];
+        for n in noi {
+            match k.doc(id, n.0)?.filter(|x| song.contains(x)) {
+                Some(dang) if tra.noi(n.1, &n.3) != Some(&dang) => khac.push(n.0.to_string()),
+                dang => con.push((n, dang.is_none())),
+            }
+        }
+        let (them, k2) = so_o(k, id, &o)?;
+        khac.extend(k2);
+        let khac_nguoi = khac.iter().any(|c| DINH_DANH.contains(&c.as_str()) && !(loai == "tk" && c == "ten"));
+        kq.khac.extend(khac.into_iter().map(|o| Khac { ten: goi.clone(), loai: loai.into(), o }));
+        if khac_nguoi { kq.bo_qua.push(goi); return Ok(()); }
+        for (n, trong) in con {
+            let dich = noi_toi(k, &n, d, tra, song, kq, &mut dien)?;
+            if trong { luu(k, Some(id), loai, &O::from([(n.0.into(), Some(dich))]))?; dien = true; }
+        }
+        if let Some((m, p)) = &mail_le { let ten = k.doc(m, "dia_chi")?.unwrap_or_default(); dien_mk_mail(k, m, &ten, p, kq, &mut dien)?; }
+        if !them.is_empty() { luu(k, Some(id), loai, &them)?; for (c, v) in &them { if let Some(v) = v { tra.them(loai, c, v, id); } } dien = true; }
+        if dien { kq.bo_sung += 1 } else { kq.bo_qua.push(goi) }
+        return Ok(());
+    }
+    for n in noi { let id = noi_toi(k, &n, d, tra, song, kq, &mut dien)?; o.insert(n.0.into(), Some(id)); }
+    if loai == "tk" { o.entry("trang_thai".into()).or_insert(Some("dang_dung".into())); }
+    let id = luu(k, None, loai, &o)?;
+    for (c, v) in [("username", user), ("ten", ten), ("dia_chi", dc), ("ma_may", ma)] { if let Some(v) = v { tra.them(loai, c, &v, &id); } }
+    song.insert(id);
+    kq.them += 1;
+    Ok(())
+}
+/// Mã hồ sơ của một liên kết ghi bằng tên, chưa có thì tạo. Mail thì điền luôn mật khẩu mail nếu đang trống.
+fn noi_toi(k: &mut Kho, (cot, l, o_ten, v): &(&str, &str, &str, String), d: &BTreeMap<String, String>, tra: &mut Tra, song: &mut HashSet<String>, kq: &mut KetQuaNhap, dien: &mut bool) -> Result<String> {
+    let id = match tra.noi(l, v) { Some(id) => id.clone(), None => {
+        let id = luu(k, None, l, &O::from([(o_ten.to_string(), Some(v.clone()))]))?;
+        song.insert(id.clone()); tra.them(l, o_ten, v, &id); id
+    } };
+    if let (&"mail", Some(p)) = (cot, d.get("mat_khau_mail").filter(|p| !p.is_empty())) {
+        dien_mk_mail(k, &id, v.trim(), p, kq, dien)?;
+    }
+    Ok(id)
+}
+fn dien_mk_mail(k: &mut Kho, id: &str, ten: &str, p: &str, kq: &mut KetQuaNhap, dien: &mut bool) -> Result<()> {
+    let (them, khac) = so_o(k, id, &O::from([("mat_khau".into(), Some(p.to_string()))]))?;
+    kq.khac.extend(khac.into_iter().map(|o| Khac { ten: ten.into(), loai: "mail".into(), o }));
+    if !them.is_empty() { luu(k, Some(id), "mail", &them)?; *dien = true; }
+    Ok(())
 }
 
 /// Kết nối Hotmail xong: gắn token vào mail có sẵn cùng địa chỉ, chưa có thì tạo.

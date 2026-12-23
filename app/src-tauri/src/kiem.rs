@@ -13,6 +13,11 @@ fn cua_so() -> WebviewWindow<MockRuntime> {
     std::mem::forget(app);
     w
 }
+/// Thay hộp chọn tệp: luôn trả về cùng một chỗ theo đuôi tệp.
+pub fn chon_tep<R: Runtime>(_: &AppHandle<R>, luu: Option<&str>, _: &str, duoi: &[&str]) -> Result<Option<PathBuf>> {
+    let f = |d: &str| std::env::temp_dir().join(format!("sk-tep-{}.{d}", std::process::id()));
+    Ok(Some(match luu { Some(ten) => f(ten.rsplit('.').next().unwrap()), None => duoi.iter().map(|d| f(d)).find(|p| p.exists()).context("chưa có tệp thử")? }))
+}
 fn goi(w: &WebviewWindow<MockRuntime>, cmd: &str, v: Value) -> std::result::Result<Value, Value> {
     get_ipc_response(w, InvokeRequest { cmd: cmd.into(), callback: CallbackFn(0), error: CallbackFn(1), url: "tauri://localhost".parse().unwrap(), body: InvokeBody::Json(v), headers: Default::default(), invoke_key: INVOKE_KEY.into() })
         .map(|r| match r { InvokeResponseBody::Json(s) => serde_json::from_str(&s).unwrap(), _ => Value::Null })
@@ -33,7 +38,7 @@ fn di_het_mot_vong() {
     assert_eq!(g("nhap", json!({ "loai": "tk", "dong": [{ "username": "ga2", "mail": "a@hotmail.com" }] }))["them"], 1);
     g("sao_luu", json!({}));
     let ban = g("ds_sao_luu", json!({}))[0]["ten"].clone();
-    g("dat_xoa", json!({ "id": id, "xoa": true }));
+    g("dat_xoa", json!({ "ids": [id], "xoa": true }));
     assert!(goi(&w, "thu_sao_luu", json!({ "ten": ban, "matKhau": "sai-mat-khau-1" })).is_err());
     assert!(goi(&w, "thu_sao_luu", json!({ "ten": "../chia-khoa.db", "matKhau": "mat-khau-chinh-1" })).is_err());
     assert_eq!(g("thu_sao_luu", json!({ "ten": ban, "matKhau": "mat-khau-chinh-1" })), 3);
@@ -56,6 +61,49 @@ fn di_het_mot_vong() {
     g("mo_kho", json!({ "matKhau": "mat-khau-chinh-1", "bangMa": false }));
     g("dat_nho", json!({ "bat": false })); assert_eq!(tt("nho"), false); assert!(nho::gia::O.lock().unwrap().is_none());
     assert!(goi(&w, "mo_link", json!({ "link": "file:///etc/passwd" })).is_err());
+
+    // Vừa cập nhật trên Mac: mở được bằng khoá bản cũ đưa sang, dù Keychain của bản này còn trống.
+    g("dat_nho", json!({ "bat": true })); *w.state::<May>().tiep.lock().unwrap() = Some(voi_kho(&w.state::<May>(), |k| Ok(*k.khoa())).unwrap());
+    *nho::gia::O.lock().unwrap() = None; g("khoa_kho", json!({ "tay": false })); g("mo_nho", json!({}));
+    assert!(nho::gia::O.lock().unwrap().is_some(), "cất lại để lần sau tự mở"); g("khoa_kho", json!({ "tay": false })); g("mo_nho", json!({}));
+
+    // Đổi mật khẩu chính: sai mật khẩu cũ thì thôi; đổi xong mật khẩu cũ hết hiệu lực, mã khôi phục vẫn dùng được.
+    let mo = |mk: &str, bang_ma: bool| { g("khoa_kho", json!({ "tay": false })); goi(&w, "mo_kho", json!({ "matKhau": mk, "bangMa": bang_ma })).is_ok() };
+    let ma = ma.as_str().unwrap();
+    assert!(goi(&w, "doi_mat_khau", json!({ "cu": "sai-mat-khau-1", "bangMa": false, "moi": "mat-khau-moi-22" })).is_err());
+    assert!(goi(&w, "doi_mat_khau", json!({ "cu": "mat-khau-chinh-1", "bangMa": false, "moi": "ngan" })).unwrap_err().as_str().unwrap().contains("10 ký tự"));
+    g("doi_mat_khau", json!({ "cu": "mat-khau-chinh-1", "bangMa": false, "moi": "mat-khau-moi-22" }));
+    assert!(!mo("mat-khau-chinh-1", false)); assert!(mo(ma, true));
+    g("doi_mat_khau", json!({ "cu": ma, "bangMa": true, "moi": "mat-khau-moi-33" })); assert!(!mo("mat-khau-moi-22", false)); assert!(mo("mat-khau-moi-33", false));
+    // Mã khôi phục mới chỉ có hiệu lực sau khi Owner báo đã ghi.
+    let ma2 = g("ma_khoi_phuc_moi", json!({ "matKhau": "mat-khau-moi-33" })); let ma2 = ma2.as_str().unwrap();
+    assert!(!mo(ma2, true)); assert!(mo(ma, true)); g("xong_ma_moi", json!({})); assert!(!mo(ma, true)); assert!(mo(ma2, true));
+    assert!(goi(&w, "xong_ma_moi", json!({})).is_err());
+
+    // Excel: kèm mật khẩu phải nhập đúng mật khẩu chính; đọc lại ra đúng nội dung.
+    let trang = json!([{ "loai": "tk", "ten": "Kênh TikTok", "cot": [["username", "Username"], ["mat_khau", "Mật khẩu"]] }]);
+    assert!(goi(&w, "xuat_excel", json!({ "ngay": "2026-12-23", "trang": trang, "matKhau": "sai-mat-khau-1" })).is_err());
+    assert_eq!(g("xuat_excel", json!({ "ngay": "2026-12-23", "trang": trang, "matKhau": "mat-khau-moi-33" }))["so"], 2);
+    let doc = g("doc_danh_sach", json!({})); assert_eq!(doc["trang"][0]["dong"][0], json!(["Username", "Mật khẩu"])); assert!(doc.to_string().contains("bi-mat-xyz"));
+    g("xuat_excel", json!({ "ngay": "2026-12-23", "trang": trang, "matKhau": null })); assert!(!g("doc_danh_sach", json!({})).to_string().contains("bi-mat-xyz"));
+    assert!(goi(&w, "xuat_excel", json!({ "ngay": "../x", "trang": trang, "matKhau": null })).is_err());
+
+    // Tệp sổ: xuất ở máy này, sang máy trống mở lên đủ hồ sơ; gộp vào sổ đang có.
+    let so_ho_so = g("danh_sach", json!({})).as_array().unwrap().len();
+    g("xuat_so", json!({ "ngay": "2026-12-23" })); assert_eq!(g("gop_tep_so", json!({})), json!({ "them": 0, "doi_mk": false, "doi_ma": false }));
+    g("luu_nhieu", json!({ "ids": [id], "loai": "tk", "o": { "nhom": "Gà" }, "noi": { "may": "ĐT 01" } }));
+    let d = thu_muc(w.app_handle()).unwrap(); g("khoa_kho", json!({ "tay": false })); std::fs::remove_dir_all(&d).unwrap();
+    assert_eq!(tt("co_kho"), false); g("chon_tep_so", json!({}));
+    std::fs::write(d.join("kho.db"), b"tep le").unwrap();
+    assert!(goi(&w, "mo_tep_so", json!({ "matKhau": "mat-khau-chinh-1", "bangMa": false })).is_err()); assert_eq!(tt("co_kho"), false);
+    g("mo_tep_so", json!({ "matKhau": ma2, "bangMa": true })); assert_eq!(tt("dang_mo"), true);
+    // Cộng một: máy mới có thêm dòng tên máy của nó.
+    assert_eq!(g("danh_sach", json!({})).as_array().unwrap().len(), so_ho_so + 1); assert_eq!(g("bi_mat", json!({ "id": id, "o": "mat_khau" })), "bi-mat-xyz");
+    assert!(goi(&w, "mo_tep_so", json!({ "matKhau": ma2, "bangMa": true })).unwrap_err().as_str().unwrap().contains("đã có sổ"));
+    assert!(std::fs::read_dir(&d).unwrap().any(|e| e.unwrap().file_name().to_string_lossy().starts_with("kho-le-")), "tệp lẻ được để riêng, không xoá");
+    assert!(!d.join("nhan.tam").exists() && !d.join("xuat.tam").exists());
+    for x in ["sokenh", "xlsx"] { let _ = std::fs::remove_file(std::env::temp_dir().join(format!("sk-tep-{}.{x}", std::process::id()))); }
+    g("dat_mau", json!({ "mau": "toi" }));
     assert!(goi(&w, "noi_hotmail", json!({})).unwrap_err().as_str().unwrap().contains("Cài đặt"));
 }
 

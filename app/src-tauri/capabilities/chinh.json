@@ -1,1 +1,1 @@
-{"identifier":"chinh","windows":["main"],"permissions":["core:default"]}
+{"identifier":"chinh","windows":["main"],"permissions":["core:default","core:window:allow-start-dragging"]}

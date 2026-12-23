@@ -1,10 +1,17 @@
 // Mọi lệnh gọi xuống lõi Rust nằm ở đây.
 export type Loai = "tk" | "mail" | "may" | "ip";
 export type BanGhi = { id: string; loai: Loai | "cai_dat" | "thiet_bi"; o: Record<string, string>; co: string[]; trung: string[]; xoa: boolean; ket_noi: boolean; sua_luc: number };
-export type TrangThai = { phien_ban: string; co_kho: boolean; dang_mo: boolean; google: boolean; thiet_bi: string | null; nho: boolean; tu_mo: boolean };
+export type TrangThai = { phien_ban: string; co_kho: boolean; dang_mo: boolean; google: boolean; thiet_bi: string | null; nho: boolean; tu_mo: boolean; he: string };
 export type DongLichSu = { hlc: string; id: string; o: string; gia_tri: string | null; bi_mat: boolean; may: string; luc: number };
 export type UngVien = { ma: string; nguoi_gui: string; tieu_de: string; luc: string; chac: boolean };
 export type SaoLuu = { ten: string; luc: number; co: number };
+export type KetQuaNhap = { them: number; bo_sung: number; bo_qua: string[]; khac: { ten: string; loai: Loai; o: string }[]; loi: string[] };
+/** Máy kia vừa đổi mật khẩu chính / tạo mã khôi phục mới, và máy này đã nhận theo. */
+export type DoiKhoa = { doi_mk: boolean; doi_ma: boolean };
+export type KetQuaDongBo = { gui: number; nhan: number; lech_phut: number } & DoiKhoa;
+export type DanhSachTep = { ten: string; chu?: string; trang?: { ten: string; dong: string[][]; le: [number, number][] }[]; bo?: string[] };
+/** Một trang của tệp Excel: loại hồ sơ, tên trang, các cột [ô, tiêu đề]. */
+export type TrangExcel = { loai: Loai; ten: string; cot: [string, string][] };
 
 declare global { interface Window { __TAURI__?: { core: { invoke: (l: string, t?: object) => Promise<unknown> } } } }
 
@@ -18,6 +25,9 @@ async function goi<T>(lenh: string, t: object = {}): Promise<T> {
   throw "Hãy mở bằng app Sổ Kênh";
 }
 
+/** Ngày hôm nay theo giờ máy, kiểu 2026-12-23. */
+export const homNay = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+
 export const lenh = {
   trangThai: () => goi<TrangThai>("trang_thai"),
   taoKho: (matKhau: string) => goi<string>("tao_kho", { matKhau }),
@@ -26,13 +36,15 @@ export const lenh = {
   // Đã tự tắt nhớ thì lần đăng nhập sau ô "Nhớ" để trống sẵn.
   datNho: (bat: boolean) => { localStorage.setItem("khong_nho", bat ? "" : "1"); return goi<void>("dat_nho", { bat }); },
   khoaKho: (tay: boolean) => goi<void>("khoa_kho", { tay }),
-  layTuDrive: (matKhau: string) => goi<string>("lay_tu_drive", { matKhau }),
+  layTuDrive: (matKhau: string, bangMa: boolean) => goi<KetQuaDongBo>("lay_tu_drive", { matKhau, bangMa }),
   noiGoogle: (id: string, biMat: string) => goi<void>("noi_google", { id, biMat }),
-  dongBo: () => goi<string>("dong_bo"),
+  dongBo: () => goi<KetQuaDongBo>("dong_bo"),
   danhSach: () => goi<BanGhi[]>("danh_sach"),
   luu: (id: string | null, loai: string, o: Record<string, string | null>, noi: Record<string, string> = {}) => goi<string>("luu", { id, loai, o, noi }),
-  datXoa: (id: string, xoa: boolean) => goi<void>("dat_xoa", { id, xoa }),
-  nhap: (loai: Loai, dong: Record<string, string>[]) => goi<{ them: number; bo_qua: string[]; loi: string[] }>("nhap", { loai, dong }),
+  luuNhieu: (ids: string[], loai: string, o: Record<string, string | null>, noi: Record<string, string> = {}) => goi<number>("luu_nhieu", { ids, loai, o, noi }),
+  datXoa: (ids: string[], xoa: boolean) => goi<void>("dat_xoa", { ids, xoa }),
+  nhap: (loai: Loai, dong: Record<string, string>[]) => goi<KetQuaNhap>("nhap", { loai, dong }),
+  docDanhSach: () => goi<DanhSachTep | null>("doc_danh_sach"),
   biMat: (id: string, o: string) => goi<string>("bi_mat", { id, o }),
   trung: (id: string, o: string) => goi<(string | null)[]>("trung", { id, o }),
   lichSu: (id: string | null, truoc: string | null) => goi<DongLichSu[]>("lich_su", { id, truoc }),
@@ -51,4 +63,14 @@ export const lenh = {
   dungCho: () => goi<void>("dung_cho"),
   kiemCapNhat: () => goi<{ ban: string; noi_dung: string | null } | null>("kiem_cap_nhat"),
   capNhat: () => goi<void>("cap_nhat"),
+  doiMatKhau: (cu: string, bangMa: boolean, moi: string) => goi<void>("doi_mat_khau", { cu, bangMa, moi }),
+  maKhoiPhucMoi: (matKhau: string) => goi<string>("ma_khoi_phuc_moi", { matKhau }),
+  xongMaMoi: () => goi<void>("xong_ma_moi"),
+  // Các lệnh mở hộp chọn tệp trả về null khi bấm Huỷ.
+  xuatSo: () => goi<string | null>("xuat_so", { ngay: homNay() }),
+  chonTepSo: () => goi<string | null>("chon_tep_so"),
+  moTepSo: (matKhau: string, bangMa: boolean) => goi<void>("mo_tep_so", { matKhau, bangMa }),
+  gopTepSo: () => goi<({ them: number } & DoiKhoa) | null>("gop_tep_so"),
+  xuatExcel: (trang: TrangExcel[], matKhau: string | null) => goi<{ ten: string; so: number } | null>("xuat_excel", { ngay: homNay(), trang, matKhau }),
+  datMau: (mau: string) => goi<void>("dat_mau", { mau }),
 };
