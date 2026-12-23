@@ -5,7 +5,8 @@ use serde_json::{json, Value};
 use std::{cell::RefCell, collections::BTreeMap, io::Read};
 
 const API: &str = "https://www.googleapis.com/drive/v3/files";
-pub struct Drive { token: String, thu_muc: String, ma_tep: RefCell<BTreeMap<String, String>> }
+/// `thu_muc[0]` là nơi ghi; đọc ở mọi thư mục của app, phòng khi hai máy cùng tạo một lúc.
+pub struct Drive { token: String, thu_muc: Vec<String>, ma_tep: RefCell<BTreeMap<String, String>> }
 
 fn tim(token: &str, q: &str) -> Result<Vec<(String, String)>> {
     let (mut ra, mut trang) = (vec![], None::<String>);
@@ -21,13 +22,11 @@ fn tim(token: &str, q: &str) -> Result<Vec<(String, String)>> {
 
 impl Drive {
     pub fn mo(token: &str, ten: &str) -> Result<Self> {
-        let co = tim(token, &format!("name='{ten}' and mimeType='application/vnd.google-apps.folder' and trashed=false"))?;
-        let thu_muc = match co.into_iter().next() {
-            Some(f) => f.1,
-            None => {
-                let v: Value = may_khach().post(API).set("Authorization", &format!("Bearer {token}")).send_json(json!({"name": ten, "mimeType": "application/vnd.google-apps.folder"})).map_err(|e| loi_http("Tạo thư mục Drive", e))?.into_json()?;
-                v["id"].as_str().context("Drive không trả mã thư mục")?.into()
-            }
+        // Tìm theo nhãn ẩn, không theo tên: Owner đổi tên thư mục vẫn tìm ra.
+        let co = tim(token, "appProperties has { key='sokenh' and value='kho' } and mimeType='application/vnd.google-apps.folder' and trashed=false")?;
+        let thu_muc: Vec<String> = if !co.is_empty() { co.into_iter().map(|f| f.1).collect() } else {
+                let v: Value = may_khach().post(API).set("Authorization", &format!("Bearer {token}")).send_json(json!({"name": ten, "mimeType": "application/vnd.google-apps.folder", "appProperties": {"sokenh": "kho"}})).map_err(|e| loi_http("Tạo thư mục Drive", e))?.into_json()?;
+                vec![v["id"].as_str().context("Drive không trả mã thư mục")?.into()]
         };
         let d = Drive { token: token.into(), thu_muc, ma_tep: Default::default() };
         d.liet_ke()?;
@@ -39,7 +38,7 @@ impl KhoXa for Drive {
     fn liet_ke(&self) -> Result<Vec<String>> {
         let mut m = BTreeMap::new();
         // Trùng tên thì giữ tệp tạo trước; nội dung giống nhau vì gói không đổi.
-        for (ten, id) in tim(&self.token, &format!("'{}' in parents and trashed=false", self.thu_muc))? { m.entry(ten).or_insert(id); }
+        for tm in &self.thu_muc { for (ten, id) in tim(&self.token, &format!("'{tm}' in parents and trashed=false"))? { m.entry(ten).or_insert(id); } }
         *self.ma_tep.borrow_mut() = m;
         Ok(self.ma_tep.borrow().keys().cloned().collect())
     }
@@ -52,7 +51,7 @@ impl KhoXa for Drive {
     fn dang(&self, ten: &str, du_lieu: &[u8]) -> Result<()> {
         if self.ma_tep.borrow().contains_key(ten) { return Ok(()); }
         let ranh = format!("sk{}", uuid::Uuid::now_v7().simple());
-        let mut b = format!("--{ranh}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{}\r\n--{ranh}\r\nContent-Type: application/octet-stream\r\n\r\n", json!({"name": ten, "parents": [self.thu_muc]})).into_bytes();
+        let mut b = format!("--{ranh}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{}\r\n--{ranh}\r\nContent-Type: application/octet-stream\r\n\r\n", json!({"name": ten, "parents": [self.thu_muc[0]]})).into_bytes();
         b.extend_from_slice(du_lieu);
         b.extend_from_slice(format!("\r\n--{ranh}--").as_bytes());
         let v: Value = may_khach().post("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id").set("Authorization", &format!("Bearer {}", self.token)).set("Content-Type", &format!("multipart/related; boundary={ranh}")).send_bytes(&b).map_err(|e| loi_http("Đăng lên Drive", e))?.into_json()?;

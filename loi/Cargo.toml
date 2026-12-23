@@ -16,6 +16,6 @@ ureq = { version = "2", features = ["json"] }
 url = "2"
 uuid = { version = "1", features = ["v7"] }
 [target.'cfg(windows)'.dependencies]
-rusqlite = { version = "0.32", features = ["bundled-sqlcipher-vendored-openssl"] }
+rusqlite = { version = "0.44", features = ["bundled-sqlcipher-vendored-openssl"] }
 [target.'cfg(not(windows))'.dependencies]
-rusqlite = { version = "0.32", features = ["bundled-sqlcipher"] }
+rusqlite = { version = "0.44", features = ["bundled-sqlcipher"] }

@@ -14,7 +14,7 @@ impl KhoXa for Xa {
     fn liet_ke(&self) -> Result<Vec<String>> { Ok(self.tep.borrow().keys().cloned().collect()) }
     fn tai(&self, t: &str) -> Result<Vec<u8>> { Ok(self.tep.borrow()[t].clone()) }
     fn dang(&self, t: &str, d: &[u8]) -> Result<()> {
-        if let Some(cu) = self.tep.borrow().get(t) { assert_eq!(cu, d, "gói đã đăng không được đổi nội dung"); }
+        if let Some(cu) = self.tep.borrow().get(t) { assert!(cu == d, "gói đã đăng không được đổi nội dung"); }
         self.tep.borrow_mut().insert(t.into(), d.into());
         if self.hong.replace(false) { bail!("rớt mạng") }
         Ok(())
@@ -136,4 +136,54 @@ fn dang_nhap_pkce_voi_may_chu_gia() {
     }, Duration::from_secs(10)).unwrap();
     assert_eq!(t.lam_moi.as_deref(), Some("R"));
     assert!(may_chu.join().unwrap().contains("code=THAT"));
+}
+
+fn chep(a: &std::path::Path, b: &std::path::Path) { std::fs::copy(a, b).unwrap(); }
+
+#[test]
+fn khoi_phuc_ban_sao_luu_khong_mat_thay_doi() {
+    let t = Tam::moi(); let k = ngau_nhien(); let xa = Xa::default(); let (fa, luu) = (t.0.join("a"), t.0.join("luu"));
+    let mut a = Kho::mo(&fa, k).unwrap(); let mut b = Kho::mo(&t.0.join("b"), k).unwrap();
+    a.ghi("t", "1", Some("x")).unwrap(); a.dong_bo(&xa).unwrap(); drop(a); chep(&fa, &luu);
+    let mut a = Kho::mo(&fa, k).unwrap(); a.ghi("t", "2", Some("sau-sao-luu")).unwrap(); a.dong_bo(&xa).unwrap(); drop(a);
+    // Máy hỏng, khôi phục bản cũ rồi sửa tiếp.
+    for d in ["a-wal", "a-shm"] { let _ = std::fs::remove_file(t.0.join(d)); }
+    chep(&luu, &fa);
+    let mut a = Kho::mo(&fa, k).unwrap(); a.ghi("t", "3", Some("sau-khoi-phuc")).unwrap();
+    a.dong_bo(&xa).unwrap(); b.dong_bo(&xa).unwrap(); a.dong_bo(&xa).unwrap();
+    assert_eq!(a.doc("t", "2").unwrap().as_deref(), Some("sau-sao-luu"), "máy khôi phục phải lấy lại phần đã gửi");
+    assert_eq!(b.doc("t", "3").unwrap().as_deref(), Some("sau-khoi-phuc"), "máy kia phải nhận phần sửa sau khôi phục");
+    assert_eq!(a.tat_ca().unwrap(), b.tat_ca().unwrap());
+}
+
+#[test]
+fn chep_ca_thu_muc_sang_may_khac_van_dong_bo() {
+    let t = Tam::moi(); let k = ngau_nhien(); let xa = Xa::default(); let (fa, fb) = (t.0.join("a"), t.0.join("b"));
+    let mut a = Kho::mo(&fa, k).unwrap(); a.ghi_luc(9_000_000_000_000, "t", "0", Some("dong ho sai")).unwrap(); drop(a); chep(&fa, &fb);
+    let mut a = Kho::mo(&fa, k).unwrap(); let mut b = Kho::mo(&fb, k).unwrap();
+    a.ghi("t", "a", Some("A")).unwrap(); b.ghi("t", "b", Some("B")).unwrap();
+    for _ in 0..2 { a.dong_bo(&xa).unwrap(); b.dong_bo(&xa).unwrap(); }
+    assert_eq!(a.tat_ca().unwrap().len(), 3); assert_eq!(a.tat_ca().unwrap(), b.tat_ca().unwrap());
+}
+
+#[test]
+fn mot_goi_hong_khong_chan_goi_lanh() {
+    let t = Tam::moi(); let k = ngau_nhien(); let xa = Xa::default();
+    let mut a = Kho::mo(&t.0.join("a"), k).unwrap(); let mut b = Kho::mo(&t.0.join("b"), k).unwrap();
+    a.ghi("t", "1", Some("1")).unwrap(); a.dong_bo(&xa).unwrap();
+    *xa.tep.borrow_mut().values_mut().next().unwrap().last_mut().unwrap() ^= 1;
+    std::thread::sleep(Duration::from_millis(3));
+    a.ghi("t", "2", Some("2")).unwrap(); a.dong_bo(&xa).unwrap();
+    assert!(b.dong_bo(&xa).is_err(), "vẫn phải báo lỗi");
+    assert_eq!(b.doc("t", "2").unwrap().as_deref(), Some("2"));
+}
+
+#[test]
+fn xoa_nham_tren_drive_thi_tu_gui_lai() {
+    let t = Tam::moi(); let k = ngau_nhien(); let xa = Xa::default();
+    let mut a = Kho::mo(&t.0.join("a"), k).unwrap(); let mut b = Kho::mo(&t.0.join("b"), k).unwrap();
+    a.ghi("t", "1", Some("1")).unwrap(); a.dong_bo(&xa).unwrap(); xa.tep.borrow_mut().clear();
+    a.dong_bo(&xa).unwrap(); assert_eq!(b.dong_bo(&xa).unwrap().1, 1);
+    // Ổn định: không gửi lại mãi.
+    for _ in 0..3 { assert_eq!(a.dong_bo(&xa).unwrap(), (0, 0)); assert_eq!(b.dong_bo(&xa).unwrap(), (0, 0)); }
 }

@@ -1,5 +1,5 @@
 //! Kho SQLCipher + nhật ký thay đổi. Hai máy trao đổi "gói" đã mã hoá, không chép tệp CSDL.
-use crate::ket::{giai_ma, ma_hoa, Khoa};
+use crate::ket::{giai_ma, ma_hoa, ngau_nhien, Khoa};
 use anyhow::{ensure, Context, Result};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -7,7 +7,7 @@ use std::{collections::HashSet, path::Path, time::{SystemTime, UNIX_EPOCH}};
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct ThayDoi {
-    /// Đồng hồ lai: "<mili giây 13 số>-<đếm 6 số>-<thiết bị>", so sánh được như chuỗi.
+    /// Đồng hồ lai: "<mili giây 13 số>-<đếm 6 số>-<thiết bị>-<ngẫu nhiên>", so sánh được như chuỗi.
     pub hlc: String,
     pub ban_ghi: String,
     pub o: String,
@@ -76,7 +76,7 @@ impl Kho {
             if cm >= ms { m = cm; dem = cd + 1; }
             if dem > 999_999 { m += 1; dem = 0; }
         }
-        let hlc = format!("{m:013}-{dem:06}-{}", self.thiet_bi);
+        let hlc = format!("{m:013}-{dem:06}-{}-{:08x}", self.thiet_bi, u32::from_le_bytes(ngau_nhien()));
         self.db.execute("INSERT INTO nhat_ky VALUES(?1,?2,?3,?4,?5,1)", params![hlc, ban_ghi, o, gia_tri, serde_json::to_string(&goc)?])?;
         Ok(())
     }
@@ -115,11 +115,11 @@ impl Kho {
             r.into_iter().map(|(hlc, ban_ghi, o, gia_tri, g)| Ok(ThayDoi { hlc, ban_ghi, o, gia_tri, goc: serde_json::from_str(&g)? })).collect::<Result<_>>()?
         };
         if ds.is_empty() { return Ok(()); }
-        let so: u64 = tx.query_row("SELECT v FROM cuc_bo WHERE k='so_goi'", [], |r| r.get::<_, String>(0)).optional()?.map_or(Ok(0), |s| s.parse())? + 1;
-        let ten = format!("{}-{so:08}.goi", self.thiet_bi);
+        // Tên không dùng số thứ tự: bản sao lưu cũ hoặc máy chép sang sẽ đếm trùng số.
+        let ten = format!("{}-{}.goi", self.thiet_bi, uuid::Uuid::now_v7().simple());
         let ma = ma_hoa(&khoa, ten.as_bytes(), &serde_json::to_vec(&Goi { phien_ban: PHIEN_BAN_GOI, thay_doi: ds })?);
         tx.execute("INSERT INTO goi_gui VALUES(?1,?2)", params![ten, ma])?;
-        tx.execute("INSERT INTO cuc_bo VALUES('so_goi',?1) ON CONFLICT(k) DO UPDATE SET v=?1", [so.to_string()])?;
+        tx.execute("INSERT INTO goi_nhan VALUES(?1)", [&ten])?;
         tx.execute("UPDATE nhat_ky SET cho_gui=0 WHERE cho_gui=1", [])?;
         tx.commit()?;
         Ok(())
@@ -143,21 +143,40 @@ impl Kho {
         Ok(n)
     }
 
-    /// Trả về (số gói gửi, số thay đổi nhận).
+    /// Trả về (số gói gửi, số thay đổi nhận). Gói hỏng không chặn gói lành, nhưng vẫn báo lỗi ở cuối.
     pub fn dong_bo(&mut self, xa: &dyn KhoXa) -> Result<(usize, usize)> {
+        let ten_xa = xa.liet_ke()?;
+        self.bu_goi_mat(&ten_xa.iter().map(String::as_str).collect())?;
         self.dong_goi()?;
         let cho: Vec<(String, Vec<u8>)> = self.db.prepare("SELECT ten,du_lieu FROM goi_gui ORDER BY ten")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
         for (ten, d) in &cho {
             xa.dang(ten, d)?;
             self.db.execute("DELETE FROM goi_gui WHERE ten=?1", [ten])?;
         }
-        let da: HashSet<String> = self.db.prepare("SELECT ten FROM goi_nhan")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
-        let mut nhan = 0;
-        for ten in xa.liet_ke()? {
-            if !ten.ends_with(".goi") || ten.starts_with(&self.thiet_bi) || da.contains(&ten) { continue; }
-            let d = xa.tai(&ten)?;
-            nhan += self.nhan_goi(&ten, &d)?;
+        let da = self.goi_da_biet()?;
+        let (mut nhan, mut hong) = (0, vec![]);
+        // Không bỏ qua gói mang tên máy này: sau khi khôi phục bản sao lưu, đó là phần cần lấy lại.
+        for ten in ten_xa.iter().filter(|t| t.ends_with(".goi") && !da.contains(*t)) {
+            let d = xa.tai(ten)?;
+            match self.nhan_goi(ten, &d) { Ok(n) => nhan += n, Err(e) => hong.push(format!("{e:#}")) }
         }
+        ensure!(hong.is_empty(), "{} gói không đọc được (các gói khác đã nhận): {}", hong.len(), hong[0]);
         Ok((cho.len(), nhan))
+    }
+
+    fn goi_da_biet(&self) -> Result<HashSet<String>> {
+        Ok(self.db.prepare("SELECT ten FROM goi_nhan")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?)
+    }
+
+    /// Gói đã biết mà kho xa không còn (bị xoá trên Drive): gửi lại toàn bộ nhật ký, vì máy khác có thể chưa kịp nhận.
+    fn bu_goi_mat(&mut self, ten_xa: &HashSet<&str>) -> Result<()> {
+        let cho: HashSet<String> = self.db.prepare("SELECT ten FROM goi_gui")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
+        let mat: Vec<String> = self.goi_da_biet()?.into_iter().filter(|t| !cho.contains(t) && !ten_xa.contains(t.as_str())).collect();
+        if mat.is_empty() { return Ok(()); }
+        let tx = self.db.transaction()?;
+        for t in &mat { tx.execute("DELETE FROM goi_nhan WHERE ten=?1", [t])?; }
+        tx.execute("UPDATE nhat_ky SET cho_gui=1", [])?;
+        tx.commit()?;
+        Ok(())
     }
 }

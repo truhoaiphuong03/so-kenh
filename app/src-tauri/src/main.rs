@@ -14,6 +14,14 @@ struct Google { id: String, bi_mat: String, lam_moi: String }
 type Kq<T> = std::result::Result<T, String>;
 fn loi<T>(r: Result<T>) -> Kq<T> { r.map_err(|e| format!("{e:#}")) }
 
+/// Ghi ra tệp tạm rồi đổi tên, để tắt ngang không để lại tệp khoá dở.
+fn ghi_chac(f: &std::path::Path, b: &[u8]) -> Result<()> {
+    use std::io::Write;
+    let tam = f.with_extension("tam");
+    let mut t = std::fs::File::create(&tam)?;
+    t.write_all(b)?; t.sync_all()?; drop(t);
+    Ok(std::fs::rename(tam, f)?)
+}
 const TEP_KHOA: &str = "chia-khoa.json";
 const THU_MUC: &str = "So Kenh - Du lieu thu";
 fn thu_muc(a: &AppHandle) -> Result<PathBuf> { let p = a.path().app_data_dir()?; std::fs::create_dir_all(&p)?; Ok(p) }
@@ -59,7 +67,7 @@ fn tao_kho(a: AppHandle, m: State<May>, mat_khau: String) -> Kq<String> {
         let f = thu_muc(&a)?.join(TEP_KHOA);
         anyhow::ensure!(!f.exists(), "máy này đã có kho");
         let (ck, dek, ma) = ChiaKhoa::tao(&mat_khau)?;
-        std::fs::write(&f, serde_json::to_vec(&ck)?)?;
+        ghi_chac(&f, &serde_json::to_vec(&ck)?)?;
         dat_kho(&a, &m, dek)?;
         Ok(ma)
     })())
@@ -93,7 +101,7 @@ fn lay_tu_drive(a: AppHandle, m: State<May>, mat_khau: String) -> Kq<String> {
         anyhow::ensure!(!f.exists(), "máy này đã có kho");
         let b = mo_drive(&m)?.tai(TEP_KHOA)?;
         let dek = serde_json::from_slice::<ChiaKhoa>(&b)?.mo_bang_mat_khau(&mat_khau)?;
-        std::fs::write(&f, &b)?;
+        ghi_chac(&f, &b)?;
         dat_kho(&a, &m, dek)?;
         dong_bo_lam(&a, &m)
     })())
@@ -136,14 +144,21 @@ fn cho_ma(m: State<May>, mail: String, giay: u64) -> Kq<Vec<thu::UngVien>> {
         let (id, goc, rieng) = voi_kho(&m, |k| Ok((k.doc(&mail, "client_id")?.context("thiếu mã ứng dụng")?, k.doc(&mail, "refresh_token")?.context("chưa kết nối")?, k.doc_cuc_bo(&khoa)?)))?;
         // Lưu kèm token gốc: nếu mail được kết nối lại thì bỏ token riêng cũ.
         let cu = rieng.and_then(|s| serde_json::from_str::<[String; 2]>(&s).ok()).filter(|x| x[0] == goc).map(|x| x[1].clone());
-        let t = dn::lam_moi(&dn::microsoft(), &id, None, cu.as_deref().unwrap_or(&goc))?;
+        let xin = |r: &str| dn::lam_moi(&dn::microsoft(), &id, None, r);
+        let t = match &cu { Some(r) => xin(r).or_else(|_| xin(&goc))?, None => xin(&goc)? };
         if let Some(r) = &t.lam_moi { voi_kho(&m, |k| k.ghi_cuc_bo(&khoa, &json!([goc, r]).to_string()))?; }
         let tu = (time::OffsetDateTime::now_utc() - time::Duration::minutes(2)).replace_nanosecond(0)?.format(&time::format_description::well_known::Rfc3339)?;
         let het = Instant::now() + Duration::from_secs(giay.min(300));
+        // Chỉ dừng sớm khi chắc là mã; số lạ trong thư khác không được chặn việc chờ. Mạng chập chờn thì thử tiếp.
+        let (mut ds, mut loi_lien) = (vec![], 0);
         loop {
-            let ds: Vec<_> = thu::thu_moi(&t.truy_cap, &tu)?.iter().flat_map(thu::loc_ma).collect();
-            if !ds.is_empty() || Instant::now() >= het { return Ok(ds); }
-            std::thread::sleep(Duration::from_secs(3));
+            match thu::thu_moi(&t.truy_cap, &tu) {
+                Ok(v) => { loi_lien = 0; ds = v.iter().flat_map(thu::loc_ma).collect(); }
+                Err(e) => { loi_lien += 1; if loi_lien >= 4 { return Err(e); } }
+            }
+            ds.sort_by_key(|u| !u.chac);
+            if ds.first().is_some_and(|u| u.chac) || Instant::now() >= het { return Ok(ds); }
+            std::thread::sleep(Duration::from_secs(if loi_lien > 0 { 10 } else { 3 }));
         }
     })())
 }
