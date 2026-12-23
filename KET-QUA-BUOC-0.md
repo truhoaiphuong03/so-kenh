@@ -2,8 +2,8 @@
 
 | Phép thử | Kết quả | Bằng chứng / còn thiếu |
 | --- | --- | --- |
-| Tự cập nhật, Mac | ĐẠT phần lõi | `kiem-thu/tu-cap-nhat.sh`: 0.0.1 → 0.0.2; tệp bị sửa bị từ chối. Khoá thử, máy chủ nội bộ, không qua cửa sổ app |
-| Tự cập nhật, Windows | CHƯA THỬ | Cần GitHub Actions hoặc máy Windows |
+| Tự cập nhật, Mac | ĐẠT phần lõi | `kiem-thu/tu-cap-nhat.sh`: 0.0.1 → 0.0.2; tệp bị sửa bị từ chối; dữ liệu còn nguyên. Khoá thử, máy chủ nội bộ, không qua cửa sổ app |
+| Tự cập nhật, Windows | ĐẠT phần lõi | GitHub Actions lượt 51238886636: cài 0.0.1 → tự lên 0.0.2, tệp bị sửa bị từ chối, dữ liệu còn nguyên. Chưa thử trên máy Windows của Owner |
 | Kho mã hoá, mã khôi phục | ĐẠT | `cargo test`: không thấy chữ rõ trong tệp; sai khoá không mở |
 | Ghép dữ liệu nhiều máy | ĐẠT (giả lập) | 25 kịch bản × 3 máy, lệch giờ, rớt mạng: cùng kết quả, không mất thay đổi |
 | Google Drive thật | CHƯA THỬ | Cần Client ID của Google |
@@ -31,3 +31,10 @@ Lần 3 (cùng ngày), có bài thử (`loi/tests/may_chu_gia.rs`):
 
 Còn nợ cho Bước 1: nhật ký giữ mật khẩu cũ mãi. Muốn dọn phải xoá cả gói cũ trên Drive sau khi mọi máy đã nhận; Owner chốt giữ bao lâu.
 Ba thư viện `zbus_names`, `zvariant`, `zvariant_derive` ngừng bảo trì: chỉ dùng cho Linux, không vào app Mac/Windows (đã kiểm bằng `cargo tree`).
+
+## Nâng cấp hệ thống (lần 4, 23/12)
+- Cấu trúc dữ liệu có số bậc. Nâng bậc trong một giao dịch, sao lưu trước; lỗi thì dữ liệu cũ vẫn nguyên. App cũ từ chối mở dữ liệu của app mới hơn.
+- Bấm Cập nhật: app sao lưu kho trước (bản sao vẫn mã hoá, giữ 7 bản). Có kho mà chưa mở thì app yêu cầu mở trước.
+- Windows dựng lần đầu mất 13–23 phút, có bộ nhớ đệm thì cả lượt khoảng 5 phút.
+
+Chưa có để phát hành thật: khoá ký cập nhật thật, kho phát hành công khai, bộ cài Mac có chữ ký. Nút "Kiểm bản mới" trong app sẽ báo lỗi cho tới khi có các phần này.
