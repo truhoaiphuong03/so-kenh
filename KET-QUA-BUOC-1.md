@@ -29,3 +29,10 @@ Mac cài ở `/Applications/So Kenh.app`; đã dọn bản 0.1.0, 0.1.1 và bộ
 ## Bản 0.1.4 · 23/12/2026 · nhớ mật khẩu chính trên máy
 Cất khoá của sổ (không cất mật khẩu chính) vào Keychain / Credential Manager; bật tắt ở màn mở sổ và Cài đặt. Tự khoá sau 10 phút thì mở lại bằng một nút; tự tay Khoá sổ thì phải nhập mật khẩu.
 Mac: chữ ký app đổi sau mỗi lần cập nhật nên phải nhập mật khẩu chính một lần (đã thử với Keychain thật: bản khác chữ ký không đọc, không sửa được mục cũ). Hết cảnh này khi có chứng chỉ Apple Developer.
+0.1.4 đã phát hành; Windows đạt 3/3 ở lượt 51249876324.
+
+## Bản 0.2.0 · 24/12/2026 · giao diện mới
+Mới: viết lại mọi màn (sáng, tối, cửa sổ từ 900×640), biểu tượng mới, nhập từ Excel/CSV và xuất Excel, đổi mật khẩu chính, mã khôi phục mới, đổi hoặc xoá nhiều hồ sơ một lần, chuyển sổ bằng tệp `.sokenh`, bàn giao khoá đã nhớ khi tự cập nhật (có tác dụng từ lần cập nhật sau 0.2.0).
+Đã kiểm: lõi 35/35, app 1/1, tách danh sách 19/19, tự cập nhật Mac đạt, Windows đạt 3/3 ở lượt 51390484230. Soát chéo hai lượt ra 19 và 8 phát hiện, đã sửa. Hai bộ cài trên kho công khai tải về khớp tệp đã ký.
+Đổi mật khẩu chính hay mã khôi phục: tệp sổ và bản trên Drive tạo trước đó vẫn mở được bằng cái cũ. Phải cập nhật cả hai máy lên 0.2.0 trước khi đổi, vì 0.1.4 có thể báo sổ khác.
+Chưa kiểm: Hotmail thật, Google Drive thật, nút Chép và tự xoá 30 giây, PC thật, kéo cửa sổ bằng thanh tiêu đề trên Mac, app thật của Owner cập nhật từ 0.1.4 lên 0.2.0.
