@@ -1,13 +1,13 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "So Kenh",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "identifier": "click.hoaiphuong.sokenh",
-  "build": { "frontendDist": "../src" },
+  "build": { "frontendDist": "../dist", "beforeBuildCommand": "npm run build" },
   "app": {
     "withGlobalTauri": true,
-    "windows": [{ "title": "Sổ Kênh – bản thử Bước 0", "width": 760, "height": 820 }],
-    "security": { "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost" }
+    "windows": [{ "title": "Sổ Kênh", "width": 1240, "height": 800, "minWidth": 900, "minHeight": 600 }],
+    "security": { "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost" }
   },
   "bundle": {
     "active": true, "targets": ["app", "dmg", "nsis"], "createUpdaterArtifacts": true,

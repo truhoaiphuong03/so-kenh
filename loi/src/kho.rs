@@ -16,6 +16,9 @@ pub struct ThayDoi {
     pub goc: Vec<String>,
 }
 
+/// Giá trị đang có hiệu lực của một ô. `trung` = hai máy sửa khác nhau, chưa chọn.
+pub struct GiaTri { pub ban_ghi: String, pub o: String, pub gia_tri: Option<String>, pub trung: bool, pub hlc: String }
+
 pub trait KhoXa {
     fn liet_ke(&self) -> Result<Vec<String>>;
     fn tai(&self, ten: &str) -> Result<Vec<u8>>;
@@ -99,8 +102,32 @@ impl Kho {
 
     pub fn ghi(&mut self, ban_ghi: &str, o: &str, gia_tri: Option<&str>) -> Result<()> { self.ghi_luc(bay_gio(), ban_ghi, o, gia_tri) }
 
+    /// Ghi nhiều ô của một bản ghi: được cả hoặc không gì cả. Ô không đổi thì bỏ qua, trừ khi đang trùng (ghi lại là chọn xong).
+    pub fn ghi_nhieu(&mut self, ban_ghi: &str, o: &[(&str, Option<&str>)]) -> Result<usize> {
+        self.tron_goi(|k| {
+            let mut n = 0;
+            for (o, v) in o {
+                let d = k.dau(ban_ghi, o)?;
+                if d.len() <= 1 && d.first().and_then(|x| x.1.as_deref()) == *v { continue; }
+                k.chen(bay_gio(), ban_ghi, o, *v)?;
+                n += 1;
+            }
+            Ok(n)
+        })
+    }
+
+    /// Gộp nhiều lần ghi vào một giao dịch (nhập danh sách): lỗi giữa chừng thì không ghi gì.
+    pub fn tron_goi<T>(&mut self, f: impl FnOnce(&mut Kho) -> Result<T>) -> Result<T> {
+        self.db.execute_batch("SAVEPOINT tron_goi")?;
+        let r = f(self);
+        self.db.execute_batch(if r.is_ok() { "RELEASE tron_goi" } else { "ROLLBACK TO tron_goi; RELEASE tron_goi" })?;
+        r
+    }
+
     /// Tách giờ ra để kiểm thử lệch đồng hồ.
-    pub fn ghi_luc(&mut self, ms: u64, ban_ghi: &str, o: &str, gia_tri: Option<&str>) -> Result<()> {
+    pub fn ghi_luc(&mut self, ms: u64, ban_ghi: &str, o: &str, gia_tri: Option<&str>) -> Result<()> { self.chen(ms, ban_ghi, o, gia_tri) }
+
+    fn chen(&self, ms: u64, ban_ghi: &str, o: &str, gia_tri: Option<&str>) -> Result<()> {
         let goc: Vec<String> = self.dau(ban_ghi, o)?.into_iter().map(|t| t.0).collect();
         let cuoi: Option<String> = self.db.query_row("SELECT max(hlc) FROM nhat_ky", [], |r| r.get(0))?;
         let (mut m, mut dem) = (ms, 0u32);
@@ -132,10 +159,33 @@ impl Kho {
         Ok(if khac.len() > 1 { d.into_iter().map(|x| x.1).collect() } else { vec![] })
     }
 
-    pub fn tat_ca(&self) -> Result<Vec<(String, String, Option<String>)>> {
-        let mut s = self.db.prepare("SELECT DISTINCT ban_ghi, o FROM nhat_ky ORDER BY 1,2")?;
-        let ds: Vec<(String, String)> = s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
-        ds.into_iter().map(|(b, o)| { let v = self.doc(&b, &o)?; Ok((b, o, v)) }).collect()
+    pub fn tat_ca(&self) -> Result<Vec<(String, String, Option<String>)>> { Ok(self.hien_tai()?.into_iter().map(|g| (g.ban_ghi, g.o, g.gia_tri)).collect()) }
+
+    /// Mọi ô đang có hiệu lực, đọc nhật ký đúng một lượt.
+    pub fn hien_tai(&self) -> Result<Vec<GiaTri>> {
+        type Dong = (String, String, String, Option<String>, String);
+        let mut s = self.db.prepare("SELECT ban_ghi, o, hlc, gia_tri, goc FROM nhat_ky ORDER BY ban_ghi, o, hlc DESC")?;
+        let ds: Vec<Dong> = s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?.collect::<Result<_, _>>()?;
+        let mut ra = vec![];
+        for nhom in ds.chunk_by(|x, y| x.0 == y.0 && x.1 == y.1) {
+            let mut da_thay = HashSet::new();
+            for d in nhom { da_thay.extend(serde_json::from_str::<Vec<String>>(&d.4)?); }
+            let dau: Vec<&Dong> = nhom.iter().filter(|d| !da_thay.contains(&d.2)).collect();
+            if let Some(d) = dau.first() {
+                ra.push(GiaTri { ban_ghi: d.0.clone(), o: d.1.clone(), gia_tri: d.3.clone(), trung: dau.iter().any(|x| x.3 != d.3), hlc: d.2.clone() });
+            }
+        }
+        Ok(ra)
+    }
+
+    /// Nhật ký mới nhất trước. `truoc` = mã thay đổi cuối của trang trước.
+    pub fn lich_su(&self, ban_ghi: Option<&str>, truoc: Option<&str>, so_dong: u32) -> Result<Vec<ThayDoi>> {
+        let mut s = self.db.prepare("SELECT hlc,ban_ghi,o,gia_tri FROM nhat_ky WHERE (?1 IS NULL OR ban_ghi=?1) AND (?2 IS NULL OR hlc<?2) ORDER BY hlc DESC LIMIT ?3")?;
+        let r = s.query_map(params![ban_ghi, truoc, so_dong], |r| Ok(ThayDoi { hlc: r.get(0)?, ban_ghi: r.get(1)?, o: r.get(2)?, gia_tri: r.get(3)?, goc: vec![] }))?.collect::<Result<_, _>>()?;
+        Ok(r)
+    }
+    pub fn thay_doi(&self, hlc: &str) -> Result<ThayDoi> {
+        self.db.query_row("SELECT hlc,ban_ghi,o,gia_tri FROM nhat_ky WHERE hlc=?1", [hlc], |r| Ok(ThayDoi { hlc: r.get(0)?, ban_ghi: r.get(1)?, o: r.get(2)?, gia_tri: r.get(3)?, goc: vec![] })).optional()?.context("không thấy thay đổi này")
     }
 
     /// Đóng gói thay đổi chờ gửi. Gói được lưu trước khi tải lên, nên tắt ngang rồi gửi lại vẫn y nguyên nội dung.

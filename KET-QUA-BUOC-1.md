@@ -1,0 +1,16 @@
+# Kết quả Bước 1: bản dùng được (0.1.0) · 23/12/2026
+
+| Phần | Kết quả | Cách kiểm |
+| --- | --- | --- |
+| Hồ sơ TikTok, mail, máy, IP và liên kết | ĐẠT | Bài thử lõi, và bấm thật trên giao diện nối với lõi thật |
+| Tìm chung (không dấu), lọc, tổng quan việc cần xử lý | ĐẠT | Bấm thật trên giao diện |
+| Dán danh sách Excel/CSV, chặn dòng lỗi, bỏ qua dòng trùng | ĐẠT | Bài thử lõi + giao diện |
+| Mã 2FA | ĐẠT | Số mẫu của chuẩn RFC 6238 |
+| Lịch sử, trả lại giá trị cũ, xoá và hoàn tác | ĐẠT | Bài thử lõi + giao diện |
+| Sao lưu, kiểm bản sao, khôi phục | ĐẠT | Lệnh thật qua cầu nối Tauri + giao diện |
+| Màn Lấy mã và màn chọn mật khẩu trùng | Mới xem bằng dữ liệu giả | Chờ Hotmail thật và Drive thật |
+| Nút Chép và tự xoá sau 30 giây | CHƯA THỬ | Không thử tự động để khỏi ghi đè bộ nhớ tạm của Owner |
+| Cửa sổ app thật trên Mac, Windows | CHƯA MỞ | Hộp cát của AI không mở được cửa sổ |
+
+Chưa làm so với thiết kế: đổi mật khẩu chính, xuất CSV, xuất bản sao lưu ra ổ rời, ô tự thêm, mở bằng vân tay, lớp mã hoá thứ hai cho ô bí mật (hiện cả kho đã mã hoá bằng SQLCipher), giữ sao lưu theo tuần/tháng (hiện giữ 7 bản gần nhất).
+Số điện thoại đang là một ô chữ, chưa phải hồ sơ SIM riêng.

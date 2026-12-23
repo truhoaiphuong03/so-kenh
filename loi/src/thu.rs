@@ -61,8 +61,9 @@ pub fn loc_ma(t: &Thu) -> Vec<UngVien> {
 }
 
 /// Chỉ dừng sớm khi chắc là mã; số lạ trong thư khác không được chặn việc chờ. Mạng chập chờn thì thử tiếp.
+/// `nghi` trả về false = người dùng bấm dừng.
 /// `bo_qua` = mã đã đưa ra lần trước, để lần chờ sau không trả lại mã cũ.
-pub fn cho(mut lay: impl FnMut() -> Result<Vec<Thu>>, bo_qua: impl Fn(&UngVien) -> bool, het: Instant, mut nghi: impl FnMut(Duration)) -> Result<Vec<UngVien>> {
+pub fn cho(mut lay: impl FnMut() -> Result<Vec<Thu>>, bo_qua: impl Fn(&UngVien) -> bool, het: Instant, mut nghi: impl FnMut(Duration) -> bool) -> Result<Vec<UngVien>> {
     let (mut ds, mut loi_lien) = (vec![], 0);
     loop {
         match lay() {
@@ -71,6 +72,6 @@ pub fn cho(mut lay: impl FnMut() -> Result<Vec<Thu>>, bo_qua: impl Fn(&UngVien) 
         }
         ds.sort_by_key(|u: &UngVien| !u.chac);
         if ds.first().is_some_and(|u| u.chac) || Instant::now() >= het { return Ok(ds); }
-        nghi(Duration::from_secs(if loi_lien > 0 { 10 } else { 3 }));
+        if !nghi(Duration::from_secs(if loi_lien > 0 { 10 } else { 3 })) { return Ok(vec![]); }
     }
 }

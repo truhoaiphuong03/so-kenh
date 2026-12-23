@@ -2,6 +2,7 @@
 # Tạo ban-thu/So Kenh.app để Owner mở thử trên máy này (ký tạm, không phát hành).
 set -euo pipefail
 cd "$(dirname "$0")"; . ./moi-truong.sh
+(cd app && npm run build >/dev/null)
 cargo build --release -p so-kenh --features tauri/custom-protocol
 V=$(python3 -c 'import json;print(json.load(open("app/src-tauri/tauri.conf.json"))["version"])')
 A="ban-thu/So Kenh.app"; rm -rf "$A"; mkdir -p "$A/Contents/MacOS" "$A/Contents/Resources"

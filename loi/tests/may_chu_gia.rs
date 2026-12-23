@@ -114,11 +114,11 @@ fn hotmail_ma_nam_trong_thu_rac_sau_khi_mang_loi() {
     });
     let lay = || thu_moi(&goc, "tok", "2026-12-23T00:00:00Z");
     let het = Instant::now() + Duration::from_secs(20);
-    let ds = cho(lay, |_| false, het, |_| {}).unwrap();
+    let ds = cho(lay, |_| false, het, |_| true).unwrap();
     assert_eq!((ds[0].ma.as_str(), ds[0].chac), ("482913", true));
     // Lần chờ sau không trả lại mã cũ.
-    let ds = cho(lay, |u| u.ma == "482913", Instant::now(), |_| {}).unwrap();
+    let ds = cho(lay, |u| u.ma == "482913", Instant::now(), |_| true).unwrap();
     assert!(ds.iter().all(|u| !u.chac));
     // Lỗi liên tục thì báo, không chờ mãi.
-    assert!(cho(|| thu_moi(&goc, "sai", "x"), |_| false, het, |_| {}).unwrap_err().to_string().contains("401"));
+    assert!(cho(|| thu_moi(&goc, "sai", "x"), |_| false, het, |_| true).unwrap_err().to_string().contains("401"));
 }

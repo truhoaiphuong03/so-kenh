@@ -3,4 +3,6 @@ pub mod dang_nhap;
 pub mod drive;
 pub mod ket;
 pub mod kho;
+pub mod ma2fa;
+pub mod so;
 pub mod thu;
