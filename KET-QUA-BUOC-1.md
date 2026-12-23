@@ -20,3 +20,8 @@ Bộ cài thử: `ban-thu/So Kenh.app` (Mac), `ban-thu/windows/So Kenh_0.1.0_x64
 ## Bản 0.1.1 · 23/12/2026
 Tự tách danh sách mail/kênh mua: 10/10 kiểu đạt (`cd app && npm run thu`), nhập thử trên giao diện với dữ liệu giả đạt (bỏ dòng trùng, không lưu token người bán, ghi chung ngày mua/nơi mua/giá). Lõi 21/21, app 1/1, tự cập nhật Mac đạt; Windows đạt 3/3 ở lượt 51246046041.
 Bản thử: `ban-thu/0.1.1/` (Mac và Windows). Chưa thử với danh sách thật của Owner.
+
+## Bản 0.1.3 · 23/12/2026 · phát hành đầu tiên
+Kho công khai `truhoaiphuong03/so-kenh-phat-hanh` (Owner duyệt 23/12), chỉ có bộ cài và `latest.json`. App tự hiện bảng khi có bản mới (lúc mở sổ và mỗi giờ).
+Đã kiểm: app thử 0.1.2 tải từ kho thật, kiểm chữ ký, tự cài lên 0.1.3; bảng cập nhật hiện đúng trên app thật của Owner; Windows đạt 3/3 ở lượt 51247716643. Chưa kiểm: PC thật cập nhật từ kho thật.
+Mac cài ở `/Applications/So Kenh.app`; đã dọn bản 0.1.0, 0.1.1 và bộ cài cũ trong `ban-thu/`, `tam/`.
