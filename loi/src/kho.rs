@@ -1,0 +1,163 @@
+//! Kho SQLCipher + nhật ký thay đổi. Hai máy trao đổi "gói" đã mã hoá, không chép tệp CSDL.
+use crate::ket::{giai_ma, ma_hoa, Khoa};
+use anyhow::{ensure, Context, Result};
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use std::{collections::HashSet, path::Path, time::{SystemTime, UNIX_EPOCH}};
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct ThayDoi {
+    /// Đồng hồ lai: "<mili giây 13 số>-<đếm 6 số>-<thiết bị>", so sánh được như chuỗi.
+    pub hlc: String,
+    pub ban_ghi: String,
+    pub o: String,
+    pub gia_tri: Option<String>,
+    /// Các thay đổi mà máy đã thấy ở ô này khi sửa; nhờ nó mà biết hai máy sửa trùng.
+    pub goc: Vec<String>,
+}
+
+pub trait KhoXa {
+    fn liet_ke(&self) -> Result<Vec<String>>;
+    fn tai(&self, ten: &str) -> Result<Vec<u8>>;
+    /// Đăng lại cùng tên, cùng nội dung phải an toàn.
+    fn dang(&self, ten: &str, du_lieu: &[u8]) -> Result<()>;
+}
+
+pub struct Kho { db: Connection, khoa: Khoa, pub thiet_bi: String }
+
+const PHIEN_BAN_GOI: u32 = 1;
+#[derive(Serialize, Deserialize)]
+struct Goi { phien_ban: u32, thay_doi: Vec<ThayDoi> }
+
+fn bay_gio() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as u64 }
+
+impl Kho {
+    pub fn mo(tep: &Path, khoa: Khoa) -> Result<Self> {
+        let db = Connection::open(tep)?;
+        let hex: String = khoa.iter().map(|b| format!("{b:02x}")).collect();
+        db.pragma_update(None, "key", format!("x'{hex}'"))?;
+        let v: String = db.query_row("PRAGMA cipher_version", [], |r| r.get(0)).context("bản SQLite này không có mã hoá")?;
+        ensure!(!v.is_empty(), "không có SQLCipher");
+        db.query_row("SELECT count(*) FROM sqlite_master", [], |_| Ok(())).context("sai khoá hoặc tệp dữ liệu hỏng")?;
+        db.execute_batch(
+            "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
+             CREATE TABLE IF NOT EXISTS cuc_bo(k TEXT PRIMARY KEY, v TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS nhat_ky(hlc TEXT PRIMARY KEY, ban_ghi TEXT NOT NULL, o TEXT NOT NULL, gia_tri TEXT, goc TEXT NOT NULL, cho_gui INTEGER NOT NULL);
+             CREATE INDEX IF NOT EXISTS nk_o ON nhat_ky(ban_ghi, o, hlc);
+             CREATE INDEX IF NOT EXISTS nk_gui ON nhat_ky(cho_gui) WHERE cho_gui=1;
+             CREATE TABLE IF NOT EXISTS goi_gui(ten TEXT PRIMARY KEY, du_lieu BLOB NOT NULL);
+             CREATE TABLE IF NOT EXISTS goi_nhan(ten TEXT PRIMARY KEY);")?;
+        let mut k = Kho { db, khoa, thiet_bi: String::new() };
+        k.thiet_bi = match k.doc_cuc_bo("thiet_bi")? {
+            Some(t) => t,
+            None => { let t = uuid::Uuid::now_v7().simple().to_string(); k.ghi_cuc_bo("thiet_bi", &t)?; t }
+        };
+        Ok(k)
+    }
+
+    /// Dữ liệu riêng của máy này, không đồng bộ (token Google, số thứ tự gói...).
+    pub fn doc_cuc_bo(&self, k: &str) -> Result<Option<String>> {
+        Ok(self.db.query_row("SELECT v FROM cuc_bo WHERE k=?1", [k], |r| r.get(0)).optional()?)
+    }
+    pub fn ghi_cuc_bo(&self, k: &str, v: &str) -> Result<()> {
+        self.db.execute("INSERT INTO cuc_bo VALUES(?1,?2) ON CONFLICT(k) DO UPDATE SET v=?2", [k, v])?;
+        Ok(())
+    }
+
+    pub fn ghi(&mut self, ban_ghi: &str, o: &str, gia_tri: Option<&str>) -> Result<()> { self.ghi_luc(bay_gio(), ban_ghi, o, gia_tri) }
+
+    /// Tách giờ ra để kiểm thử lệch đồng hồ.
+    pub fn ghi_luc(&mut self, ms: u64, ban_ghi: &str, o: &str, gia_tri: Option<&str>) -> Result<()> {
+        let goc: Vec<String> = self.dau(ban_ghi, o)?.into_iter().map(|t| t.0).collect();
+        let cuoi: Option<String> = self.db.query_row("SELECT max(hlc) FROM nhat_ky", [], |r| r.get(0))?;
+        let (mut m, mut dem) = (ms, 0u32);
+        if let Some(c) = cuoi {
+            let (cm, cd): (u64, u32) = (c[..13].parse()?, c[14..20].parse()?);
+            if cm >= ms { m = cm; dem = cd + 1; }
+            if dem > 999_999 { m += 1; dem = 0; }
+        }
+        let hlc = format!("{m:013}-{dem:06}-{}", self.thiet_bi);
+        self.db.execute("INSERT INTO nhat_ky VALUES(?1,?2,?3,?4,?5,1)", params![hlc, ban_ghi, o, gia_tri, serde_json::to_string(&goc)?])?;
+        Ok(())
+    }
+
+    /// Các thay đổi mới nhất chưa bị thay đổi nào khác "nhìn thấy". Hơn 1 = hai máy sửa trùng.
+    fn dau(&self, ban_ghi: &str, o: &str) -> Result<Vec<(String, Option<String>)>> {
+        let mut s = self.db.prepare_cached("SELECT hlc, gia_tri, goc FROM nhat_ky WHERE ban_ghi=?1 AND o=?2 ORDER BY hlc DESC")?;
+        let ds: Vec<(String, Option<String>, String)> = s.query_map([ban_ghi, o], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<Result<_, _>>()?;
+        let mut da_thay = HashSet::new();
+        for d in &ds { da_thay.extend(serde_json::from_str::<Vec<String>>(&d.2)?); }
+        Ok(ds.into_iter().filter(|d| !da_thay.contains(&d.0)).map(|d| (d.0, d.1)).collect())
+    }
+
+    pub fn doc(&self, ban_ghi: &str, o: &str) -> Result<Option<String>> { Ok(self.dau(ban_ghi, o)?.into_iter().next().and_then(|d| d.1)) }
+
+    /// Các giá trị đang tranh nhau (mới nhất trước); rỗng nếu không trùng. Ghi lại ô là giải quyết xong.
+    pub fn trung(&self, ban_ghi: &str, o: &str) -> Result<Vec<Option<String>>> {
+        let d = self.dau(ban_ghi, o)?;
+        let khac: HashSet<_> = d.iter().map(|x| &x.1).collect();
+        Ok(if khac.len() > 1 { d.into_iter().map(|x| x.1).collect() } else { vec![] })
+    }
+
+    pub fn tat_ca(&self) -> Result<Vec<(String, String, Option<String>)>> {
+        let mut s = self.db.prepare("SELECT DISTINCT ban_ghi, o FROM nhat_ky ORDER BY 1,2")?;
+        let ds: Vec<(String, String)> = s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
+        ds.into_iter().map(|(b, o)| { let v = self.doc(&b, &o)?; Ok((b, o, v)) }).collect()
+    }
+
+    /// Đóng gói thay đổi chờ gửi. Gói được lưu trước khi tải lên, nên tắt ngang rồi gửi lại vẫn y nguyên nội dung.
+    fn dong_goi(&mut self) -> Result<()> {
+        let khoa = self.khoa;
+        let tx = self.db.transaction()?;
+        let ds: Vec<ThayDoi> = {
+            let mut s = tx.prepare("SELECT hlc,ban_ghi,o,gia_tri,goc FROM nhat_ky WHERE cho_gui=1 ORDER BY hlc")?;
+            let r = s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get::<_, String>(4)?)))?.collect::<Result<Vec<_>, _>>()?;
+            r.into_iter().map(|(hlc, ban_ghi, o, gia_tri, g)| Ok(ThayDoi { hlc, ban_ghi, o, gia_tri, goc: serde_json::from_str(&g)? })).collect::<Result<_>>()?
+        };
+        if ds.is_empty() { return Ok(()); }
+        let so: u64 = tx.query_row("SELECT v FROM cuc_bo WHERE k='so_goi'", [], |r| r.get::<_, String>(0)).optional()?.map_or(Ok(0), |s| s.parse())? + 1;
+        let ten = format!("{}-{so:08}.goi", self.thiet_bi);
+        let ma = ma_hoa(&khoa, ten.as_bytes(), &serde_json::to_vec(&Goi { phien_ban: PHIEN_BAN_GOI, thay_doi: ds })?);
+        tx.execute("INSERT INTO goi_gui VALUES(?1,?2)", params![ten, ma])?;
+        tx.execute("INSERT INTO cuc_bo VALUES('so_goi',?1) ON CONFLICT(k) DO UPDATE SET v=?1", [so.to_string()])?;
+        tx.execute("UPDATE nhat_ky SET cho_gui=0 WHERE cho_gui=1", [])?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    fn nhan_goi(&mut self, ten: &str, du_lieu: &[u8]) -> Result<usize> {
+        let ro = giai_ma(&self.khoa, ten.as_bytes(), du_lieu).with_context(|| format!("gói {ten}"))?;
+        // Đọc phiên bản trước: gói của app mới hơn có thể có cấu trúc lạ.
+        let v: serde_json::Value = serde_json::from_slice(&ro)?;
+        ensure!(v["phien_ban"] == PHIEN_BAN_GOI, "máy kia dùng app mới hơn, hãy cập nhật app này");
+        let g: Goi = serde_json::from_value(v)?;
+        let tx = self.db.transaction()?;
+        let mut n = 0;
+        for t in &g.thay_doi {
+            let b = t.hlc.as_bytes();
+            ensure!(b.len() > 21 && b.is_ascii() && b[13] == b'-' && b[20] == b'-' && b[..13].iter().chain(&b[14..20]).all(u8::is_ascii_digit), "dấu thời gian hỏng trong gói {ten}");
+            n += tx.execute("INSERT OR IGNORE INTO nhat_ky VALUES(?1,?2,?3,?4,?5,0)", params![t.hlc, t.ban_ghi, t.o, t.gia_tri, serde_json::to_string(&t.goc)?])?;
+        }
+        tx.execute("INSERT OR IGNORE INTO goi_nhan VALUES(?1)", [ten])?;
+        tx.commit()?;
+        Ok(n)
+    }
+
+    /// Trả về (số gói gửi, số thay đổi nhận).
+    pub fn dong_bo(&mut self, xa: &dyn KhoXa) -> Result<(usize, usize)> {
+        self.dong_goi()?;
+        let cho: Vec<(String, Vec<u8>)> = self.db.prepare("SELECT ten,du_lieu FROM goi_gui ORDER BY ten")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
+        for (ten, d) in &cho {
+            xa.dang(ten, d)?;
+            self.db.execute("DELETE FROM goi_gui WHERE ten=?1", [ten])?;
+        }
+        let da: HashSet<String> = self.db.prepare("SELECT ten FROM goi_nhan")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
+        let mut nhan = 0;
+        for ten in xa.liet_ke()? {
+            if !ten.ends_with(".goi") || ten.starts_with(&self.thiet_bi) || da.contains(&ten) { continue; }
+            let d = xa.tai(&ten)?;
+            nhan += self.nhan_goi(&ten, &d)?;
+        }
+        Ok((cho.len(), nhan))
+    }
+}

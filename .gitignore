@@ -1,0 +1,11 @@
+.cong-cu/
+node_modules/
+target/
+dist/
+gen/
+*.key
+*.key.pub.bak
+.env*
+.DS_Store
+tam/
+ban-thu/
