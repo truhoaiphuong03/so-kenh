@@ -6,6 +6,7 @@
 - Trước khi build: `. ./moi-truong.sh` (Rust nằm trong `.cong-cu/`, không cài vào máy).
 - Kiểm: `cargo test --workspace` và `kiem-thu/tu-cap-nhat.sh` (Mac); Windows chạy tự động ở GitHub Actions khi đẩy lên main. App Mac mở thử: `./dong-goi-mac.sh` → `ban-thu/`.
 - `npx tauri build` cần FSEvents nên không chạy trong hộp cát của AI; chạy ở Terminal hoặc GitHub Actions.
-- Không ghi mật khẩu, token, mã OTP, nội dung thư ra log hay git. Khoá ký cập nhật không vào git.
+- Không ghi mật khẩu, token, mã OTP, nội dung thư ra log hay git. Khoá ký cập nhật không vào git: nằm ở `~/Projects/so-kenh-khoa/` trên MacBook, mất là app đã cài không nhận bản mới được nữa.
+- Phát hành: tăng `version` trong `tauri.conf.json` và `app/package.json`, đẩy lên, chờ GitHub Actions đạt, chạy `./phat-hanh.sh "ghi chú"`. Kho công khai `so-kenh-phat-hanh` chỉ chứa bộ cài và `latest.json`. Chỉ phát hành khi Owner đã bảo.
 - Không push, không phát hành khi Owner chưa bảo.
 - Phần tự tách danh sách ở `app/src/tach.ts`; sửa xong phải chạy `npm run thu` trong `app/` (10 kiểu danh sách). Không bao giờ lưu token của người bán.

@@ -47,9 +47,11 @@ function TrongSo({ tt, napTT }: { tt: TrangThai; napTT: () => Promise<void> }) {
   }, [nap]);
   useEffect(() => { if (!tt.google) return; void dongBoNgay(); const t = setInterval(dongBoNgay, 30_000); return () => clearInterval(t); }, [tt.google, dongBoNgay]);
 
-  // Tìm bản mới lúc mở và mỗi 6 giờ; lỗi mạng thì im lặng, muốn biết thì bấm ở Cài đặt.
-  const kiemBan = useCallback(async () => { try { const b = await lenh.kiemCapNhat(); setBanMoi(b); return b ? `Có bản ${b.ban}.` : "Đang dùng bản mới nhất."; } catch { return "Chưa kiểm được: không có mạng, hoặc kênh phát hành chưa mở."; } }, []);
-  useEffect(() => { void kiemBan(); const t = setInterval(kiemBan, 6 * 3600_000); return () => clearInterval(t); }, [kiemBan]);
+  // Tìm bản mới lúc mở và mỗi giờ; lỗi mạng thì im lặng, muốn biết thì bấm ở Cài đặt.
+  // Có bản mới thì tự mở bảng cập nhật, mỗi bản một lần; đang dở hộp khác thì chỉ hiện nút vàng.
+  const daHien = useRef("");
+  const kiemBan = useCallback(async () => { try { const b = await lenh.kiemCapNhat(); setBanMoi(b); if (b && daHien.current !== b.ban && !document.querySelector("dialog[open]")) { daHien.current = b.ban; setHopBan(true); } return b ? `Có bản ${b.ban}.` : "Đang dùng bản mới nhất."; } catch { return "Chưa kiểm được: không có mạng, hoặc kênh phát hành chưa mở."; } }, []);
+  useEffect(() => { void kiemBan(); const t = setInterval(kiemBan, 3600_000); return () => clearInterval(t); }, [kiemBan]);
 
   const khoa = useCallback(async () => { try { await lenh.khoaKho(); } finally { await napTT(); } }, [napTT]);
   useEffect(() => {
@@ -112,6 +114,6 @@ function TrongSo({ tt, napTT }: { tt: TrangThai; napTT: () => Promise<void> }) {
 
 function HopBan({ b, dong }: { b: { ban: string; noi_dung: string | null }; dong: () => void }) {
   const [loi, setLoi] = useState<string | null>(null), [dang, setDang] = useState(false);
-  return <Hop lop="hep" ten={`Cập nhật lên ${b.ban}`} dong={dong} loi={loi} gui={async () => { setDang(true); setLoi(null); try { await lenh.capNhat(); } catch (e) { setLoi(chuLoi(e)); setDang(false); } }} chan={<button className="chinh" disabled={dang}>{dang ? "Đang tải và cài…" : "Cập nhật"}</button>}>
-    {b.noi_dung && <p style={{ whiteSpace: "pre-wrap" }}>{b.noi_dung}</p>}<p>App sẽ sao lưu sổ, cài bản mới rồi tự mở lại.</p></Hop>;
+  return <Hop lop="hep" ten={`Có bản mới ${b.ban}`} dong={() => { if (!dang) dong(); }} loi={loi} gui={async () => { setDang(true); setLoi(null); try { await lenh.capNhat(); } catch (e) { setLoi(chuLoi(e)); setDang(false); } }} chan={<button className="chinh" disabled={dang}>{dang ? "Đang tải và cài…" : "Cập nhật"}</button>}>
+    {b.noi_dung && <p style={{ whiteSpace: "pre-wrap" }}>{b.noi_dung}</p>}<p>{dang ? "Đang cài, đừng tắt máy. App sẽ tự đóng rồi mở lại." : "App sẽ sao lưu sổ, cài bản mới rồi tự đóng và mở lại. Bạn chỉ cần nhập lại mật khẩu chính."}</p></Hop>;
 }

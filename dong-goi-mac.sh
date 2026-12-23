@@ -3,6 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"; . ./moi-truong.sh
 (cd app && npm run build >/dev/null)
+# Bỏ tên thư mục riêng của máy khỏi bộ cài, vì bộ cài được đăng công khai.
+export RUSTFLAGS="--remap-path-prefix=$HOME=/nguon"
 cargo build --release -p so-kenh --features tauri/custom-protocol
 V=$(python3 -c 'import json;print(json.load(open("app/src-tauri/tauri.conf.json"))["version"])')
 A="${1:-ban-thu/So Kenh.app}"; rm -rf "$A"; mkdir -p "$A/Contents/MacOS" "$A/Contents/Resources"
