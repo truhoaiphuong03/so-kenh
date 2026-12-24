@@ -52,3 +52,7 @@ Chưa kiểm: Gmail thật, thư chuyển tiếp thật của Outlook trong app,
 ## Bản 0.3.1 · 24/12/2026 · nút mở hộp thư fviainboxes
 Một số kênh của Owner dùng mail tạm fviainboxes.com. Web này không có API chính thức, điều khoản cấm dịch ngược, và hộp thư công khai (ai biết địa chỉ cũng đọc được), nên app không tự đọc. Hồ sơ có nút chép tên mail và mở trang, kèm lời nhắc nên đổi sang mail riêng.
 Đã kiểm: lõi 37/37, app 1/1, giao diện 20/20, tự cập nhật Mac đạt, Windows đạt 3/3 ở lượt 51513440658, bộ cài công khai khớp tệp đã ký. Chưa kiểm: bấm nút trong app thật, dán tên vào trang thật.
+
+## Tên miền riêng nhận mã · 24/12/2026
+Owner duyệt: Cloudflare Email Routing của hoaiphuong.click bật Catch-all, mọi địa chỉ @hoaiphuong.click chuyển về Gmail mà app đang canh. Trước đó Catch-all tắt, không có luật nào khác; đã thêm Gmail này vào danh sách nơi nhận (Verified). Không đụng Brevo và DNS. Muốn thôi: tắt công tắc Catch-all.
+Owner đã kết nối Gmail thật, app ghi "Đang canh". Chưa kiểm: thư thật qua tên miền này, TikTok có nhận địa chỉ này không. Tên miền hết hạn 10/09/2027.
