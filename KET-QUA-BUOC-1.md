@@ -65,9 +65,10 @@ Owner đã kết nối Gmail thật, app ghi "Đang canh". Đã thử 24/12: th�
 - Đã phát hành 0.3.2 (24/12 13:14) từ commit `9ead77e`: Actions 51522922762 đạt 3/3, tự cập nhật Mac và Windows đạt, bản công khai khớp SHA và chữ ký.
 - CHƯA kiểm: cửa sổ fviainboxes trên Windows. Bước thử sai đường dẫn, đã sửa ở `90717bd`, nhưng GitHub ngừng chạy Actions vì thanh toán / hết hạn mức (lượt 51524198277). Chưa mở lại thì chưa dựng được bản Windows mới.
 
-## Bản 0.3.3 · 24/12/2026 · tự điền kênh từ TikTok · CHỈ MAC
+## Bản 0.3.3 · 24/12/2026 · tự điền kênh từ TikTok
 Gõ username (hoặc dán link, hoặc gõ @ten vào ô ID kênh): app tự điền tên, ID, gắn ảnh đại diện, người theo dõi, đang theo dõi, lượt thích. Đọc từ khung nhúng công khai `tiktok.com/embed/@ten`, không đăng nhập. Số liệu chỉ lấy lại khi bấm "Cập nhật số liệu". App tìm bản mới mỗi 5 phút và khi quay lại cửa sổ.
 Đã kiểm: `cargo test --workspace` đạt hết, tsc sạch, `npm run thu` đạt; bấm thật trong sổ giả với TikTok thật (vtv24news, khaby.lame, tiktok, một kênh không có). Soát độc lập ra 10 điểm, đã sửa hết.
 Chưa kiểm: kênh riêng tư, kênh mới ít người theo dõi, bản Windows, cửa sổ app thật.
 Đã phát hành cho Mac (Owner duyệt): bài kiểm trên máy đạt hết, `tu-cap-nhat.sh` đạt, tệp công khai khớp SHA `0a040b0b7438…` và chữ ký đúng khoá trong app.
-Windows CHƯA có: GitHub Actions không chạy vì thanh toán / hạn mức (lượt 51528275819). `latest.json` hiện chỉ có Mac, nên PC tạm không cập nhật được qua app, và nút "Kiểm bản mới" trên PC báo chưa kiểm được. Khi Actions chạy lại: phát hành bản kế tiếp đủ hai máy bằng `./phat-hanh.sh`.
+Windows thêm sau cùng ngày: kho mã chuyển sang công khai (Owner duyệt) nên Actions chạy lại miễn phí; lượt 51531786270 đạt 3/3 (lõi, bộ cài, tự cập nhật), mở được trang mail tạm bằng WebView2. Bản công khai hai máy khớp SHA (`0a040b0b7438…`, `37fad8ffe81b…`) và chữ ký đúng.
+Kho mã CÔNG KHAI: không đưa địa chỉ mail thật, khoá, dữ liệu sổ vào git, kể cả trong tệp ghi chép.
