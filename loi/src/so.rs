@@ -1,5 +1,5 @@
 //! Sổ: kênh TikTok, mail, máy, IP và cách chúng nối với nhau. Mỗi bản ghi có mã "<loại>:<uuid>".
-use crate::{kho::Kho, ma2fa};
+use crate::{kho::Kho, ma2fa, thu::{co_noi_toi_ma, la_thu_ma, loc_ma, Thu}};
 use anyhow::{bail, ensure, Context, Result};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -23,7 +23,8 @@ const TRANG_THAI: &[&str] = &["dang_dung", "can_xac_minh", "bi_khoa", "ngung"];
 /// Không đưa ra danh sách hay lịch sử; chỉ đọc từng ô khi người dùng bấm xem hoặc chép.
 pub fn la_bi_mat(o: &str) -> bool { matches!(o, "mat_khau" | "khoa_2fa" | "ma_khoi_phuc" | "refresh_token") }
 /// Ô app tự ghi, người dùng không sửa và không xem.
-fn noi_bo(o: &str) -> bool { matches!(o, "refresh_token" | "client_id") }
+/// `nhan_qua` = mã hồ sơ Gmail đang nhận thư chuyển tiếp của mail này.
+fn noi_bo(o: &str) -> bool { matches!(o, "refresh_token" | "client_id" | "google_id" | "nhan_qua") }
 
 #[derive(Serialize)]
 pub struct BanGhi {
@@ -36,6 +37,10 @@ pub struct BanGhi {
     pub trung: Vec<String>,
     pub xoa: bool,
     pub ket_noi: bool,
+    /// Kết nối này là Gmail (không phải Hotmail qua Microsoft).
+    pub gmail: bool,
+    /// Mã hồ sơ Gmail đang nhận thư chuyển tiếp của mail này.
+    pub nhan_qua: Option<String>,
     pub sua_luc: u64,
 }
 
@@ -49,7 +54,7 @@ pub fn danh_sach(k: &Kho) -> Result<Vec<BanGhi>> {
     for g in k.hien_tai()? {
         let Ok((loai, _)) = loai_cua(&g.ban_ghi) else { continue };
         if ra.last().is_none_or(|b| b.id != g.ban_ghi) {
-            ra.push(BanGhi { id: g.ban_ghi.clone(), loai: loai.into(), o: BTreeMap::new(), co: vec![], trung: vec![], xoa: false, ket_noi: false, sua_luc: 0 });
+            ra.push(BanGhi { id: g.ban_ghi.clone(), loai: loai.into(), o: BTreeMap::new(), co: vec![], trung: vec![], xoa: false, ket_noi: false, gmail: false, nhan_qua: None, sua_luc: 0 });
         }
         let b = ra.last_mut().unwrap();
         b.sua_luc = b.sua_luc.max(g.hlc[..13].parse()?);
@@ -59,6 +64,8 @@ pub fn danh_sach(k: &Kho) -> Result<Vec<BanGhi>> {
             "xoa" => b.xoa = true,
             "refresh_token" => b.ket_noi = true,
             "client_id" => {}
+            "google_id" => b.gmail = true,
+            "nhan_qua" => b.nhan_qua = Some(v),
             o if la_bi_mat(o) => b.co.push(g.o),
             _ => { b.o.insert(g.o, v); }
         }
@@ -353,13 +360,56 @@ fn dien_mk_mail(k: &mut Kho, id: &str, ten: &str, p: &str, kq: &mut KetQuaNhap, 
     Ok(())
 }
 
-/// Kết nối Hotmail xong: gắn token vào mail có sẵn cùng địa chỉ, chưa có thì tạo.
-pub fn gan_hotmail(k: &mut Kho, dia_chi: &str, client_id: &str, token: &str) -> Result<String> {
+/// Kết nối Hotmail hoặc Gmail xong: gắn token vào mail có sẵn cùng địa chỉ, chưa có thì tạo.
+pub fn gan_mail(k: &mut Kho, dia_chi: &str, client_id: &str, token: &str) -> Result<String> {
     let dc = dia_chi.to_lowercase();
     let id = match danh_sach(k)?.into_iter().find(|b| b.loai == "mail" && !b.xoa && b.o.get("dia_chi") == Some(&dc)) {
         Some(b) => b.id,
         None => luu(k, None, "mail", &BTreeMap::from([("dia_chi".into(), Some(dc))]))?,
     };
-    k.ghi_nhieu(&id, &[("client_id", Some(client_id)), ("refresh_token", Some(token))])?;
+    // Gmail ghi ở ô riêng: bản 0.2.0 ở máy kia thấy thiếu client_id thì dừng, không gửi nhầm token Google sang Microsoft.
+    let (ms, gg) = if la_gmail(client_id) { (None, Some(client_id)) } else { (Some(client_id), None) };
+    k.ghi_nhieu(&id, &[("client_id", ms), ("google_id", gg), ("refresh_token", Some(token))])?;
     Ok(id)
+}
+/// Thấy thư của mail này về qua một Gmail thì ghi lại, để danh sách không báo "Chưa kết nối". Đã đúng thì không ghi thêm.
+fn gan_nhan_qua(k: &mut Kho, mail: &str, gmail: &str) -> Result<()> {
+    if mail == gmail || k.doc(mail, "nhan_qua")?.as_deref() == Some(gmail) { return Ok(()); }
+    k.ghi_nhieu(mail, &[("nhan_qua", Some(gmail))]).map(|_| ())
+}
+/// Mã ứng dụng của Google luôn có đuôi này; của Microsoft thì không.
+pub fn la_gmail(client_id: &str) -> bool { client_id.ends_with(".apps.googleusercontent.com") }
+/// Bỏ kết nối nhận mã. Thư trong hộp thư không bị đụng tới. Chỉ bỏ token: xoá cả mã ứng dụng thì máy kia vừa kết nối lại sẽ thiếu nó sau khi đồng bộ.
+pub fn ngat_mail(k: &mut Kho, id: &str) -> Result<()> { ensure!(loai_cua(id)?.0 == "mail", "không phải mail"); k.ghi_nhieu(id, &[("refresh_token", None)]).map(|_| ()) }
+
+/// Gmail bỏ qua dấu chấm trong tên: chu.ga@gmail.com và chuga@gmail.com là một hộp thư.
+fn hop_gmail(d: &str) -> String { match d.split_once('@') { Some((t, "gmail.com" | "googlemail.com")) => format!("{}@gmail.com", t.replace('.', "")), _ => d.into() } }
+/// Một mã vừa về Gmail. `mail` = hồ sơ mail mà thư gửi tới, trống nếu địa chỉ chưa có trong sổ.
+#[derive(Serialize, Clone, Debug)]
+pub struct MaMoi { pub ma: String, pub nguoi_gui: String, pub tieu_de: String, pub luc: String, pub chac: bool, pub mail: Option<String>, pub dia_chi: String }
+
+/// Lọc mã trong thư Gmail và tìm xem thư vốn gửi tới mail nào trong sổ.
+pub fn nhan_gmail(k: &mut Kho, gmail: &str, ds: &[Thu]) -> Result<Vec<MaMoi>> {
+    if ds.is_empty() { return Ok(vec![]); }
+    let mail: HashMap<String, String> = danh_sach(k)?.into_iter().filter(|b| b.loai == "mail" && !b.xoa).filter_map(|mut b| Some((b.o.remove("dia_chi")?, b.id))).collect();
+    let cua_gmail = k.doc(gmail, "dia_chi")?.unwrap_or_default();
+    let mut ra = vec![];
+    for t in ds {
+        // Chuyển tiếp của Outlook giữ nguyên người nhận gốc; quy tắc "Forward" thì đổi người gửi thành Hotmail đó.
+        let den = t.den.iter().find_map(|d| mail.get_key_value(d).filter(|x| x.1 != gmail));
+        let mut ma = if co_noi_toi_ma(t) { loc_ma(t) } else { vec![] };
+        // Thư rõ là gửi mã mà không số nào đứng gần chữ "mã": vẫn đưa ra (ghi là chưa chắc), không bỏ im lặng.
+        if ma.iter().any(|u| u.gan) || !la_thu_ma(t) { ma.retain(|u| u.gan); }
+        if ma.iter().any(|u| u.chac) { ma.retain(|u| u.chac); }
+        ma.truncate(4);
+        let hop = den.or_else(|| mail.get_key_value(&t.nguoi_gui).filter(|x| x.1 != gmail && !ma.is_empty()));
+        if let Some((_, id)) = hop { gan_nhan_qua(k, id, gmail)?; }
+        // Không khớp hồ sơ nào: thư gửi thẳng cho Gmail này thì là của Gmail, còn lại nêu địa chỉ lạ.
+        let (id, dc) = match hop {
+            Some((d, id)) => (Some(id.clone()), d.clone()),
+            None => match t.den.first().filter(|_| !t.den.iter().any(|d| hop_gmail(d) == hop_gmail(&cua_gmail))) { Some(d) => (None, d.clone()), None => (Some(gmail.to_string()), cua_gmail.clone()) },
+        };
+        ra.extend(ma.into_iter().map(|u| MaMoi { ma: u.ma, nguoi_gui: u.nguoi_gui, tieu_de: u.tieu_de, luc: u.luc, chac: u.chac, mail: id.clone(), dia_chi: dc.clone() }));
+    }
+    Ok(ra)
 }

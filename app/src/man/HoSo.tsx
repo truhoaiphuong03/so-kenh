@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { lenh, type BanGhi, type DongLichSu, type Loai } from "../lenh";
 import { dung, thuong, TrangThaiChu, useChep } from "../chung";
 import { Bieu } from "../bieu";
-import { gioVN, hetHan, laHotmail, linkKenh, ngayVN, NHOM, noiToi, oCua, tenCua, tenO, TEN_LOAI, tienVN, tinhTrang, TRANG_THAI } from "../loai";
+import { gioVN, hetHan, laHotmail, linkKenh, ngayVN, nhanDuocMa, NHOM, noiToi, oCua, tenCua, tenO, TEN_LOAI, tienVN, tinhTrang, TRANG_THAI } from "../loai";
 import { CacThayDoi } from "./LichSu";
 
 /** Những ô cần lúc đăng nhập, luôn đứng đầu; ô chính còn thiếu thì hiện "Chưa có". */
@@ -17,7 +17,7 @@ const DANG_NHAP: Record<Loai, { ten: string; o: string[]; can: string[] }> = {
 export function HoSo({ b }: { b: BanGhi }) {
   const { so, chon, sua, xoa, lam, nap, choMa } = dung();
   const loai = b.loai as Loai, dn = DANG_NHAP[loai], link = linkKenh(b), h = useRef<HTMLHeadingElement>(null);
-  const mail = loai === "tk" ? noiToi(so, b, "mail") : undefined, nhanMa = b.ket_noi ? b : mail?.ket_noi ? mail : undefined;
+  const mail = loai === "tk" ? noiToi(so, b, "mail") : undefined, nhanMa = [b, mail].find((x) => x?.loai === "mail" && nhanDuocMa(so, x));
   // Màn hẹp thì bảng bị che đi: đưa con trỏ vào hồ sơ để bàn phím không bị lạc.
   useEffect(() => { const a = document.activeElement; if (!a || a === document.body || !a.checkVisibility()) h.current?.focus(); }, []);
   const conLai = NHOM[loai].map((n) => ({ ten: n.ten, o: n.o.filter((o) => o.kieu !== "noi" && !["ten", "trang_thai", ...dn.o].includes(o.k) && b.o[o.k]) })).filter((n) => n.o.length);
@@ -27,7 +27,7 @@ export function HoSo({ b }: { b: BanGhi }) {
       <h1 ref={h} tabIndex={-1}>{tenCua(b)}</h1>
       {(loai === "tk" || loai === "mail") && <div className="hang">
         <select className={"tt-chon " + tinhTrang(b)} aria-label="Trạng thái" value={tinhTrang(b)} onChange={(e) => { const v = e.target.value; void lam(async () => { await lenh.luu(b.id, loai, { trang_thai: v }); await nap(); }, `Đã đổi trạng thái thành ${thuong(TRANG_THAI[v])}`); }}>{Object.entries(TRANG_THAI).map(([k, x]) => <option key={k} value={k}>{x}</option>)}</select>
-        {loai === "mail" && laHotmail(b.o.dia_chi) && <span className={"tt " + (b.ket_noi ? "noi" : "chua")}>{b.ket_noi ? "Nhận được mã" : "Chưa kết nối để nhận mã"}</span>}
+        {loai === "mail" && (laHotmail(b.o.dia_chi) || nhanMa) && <span className={"tt " + (nhanMa ? "noi" : "chua")}>{!nhanMa ? "Chưa nhận được mã" : b.ket_noi ? "Nhận được mã" : `Nhận mã qua ${tenCua(so.get(b.nhan_qua!))}`}</span>}
       </div>}
       {loai === "ip" && b.o.het_han && <p>{hetHan(b.o.het_han)}</p>}
       <div className="nut">

@@ -53,7 +53,7 @@ fn lich_su_che_mat_khau_va_tra_lai_duoc() {
     let (_t, mut k) = kho();
     let m = luu(&mut k, None, "mail", &o(&[("dia_chi", "a@hotmail.com"), ("mat_khau", "cu-111")])).unwrap();
     luu(&mut k, Some(&m), "mail", &o(&[("mat_khau", "moi-222")])).unwrap();
-    gan_hotmail(&mut k, "A@hotmail.com", "app", "token-kin").unwrap();
+    gan_mail(&mut k, "A@hotmail.com", "app", "token-kin").unwrap();
     assert_eq!(danh_sach(&k).unwrap().len(), 1, "nối vào mail có sẵn"); assert!(tim(&k, &m).ket_noi);
     let ls = lich_su(&k, Some(&m), None).unwrap();
     let chu = serde_json::to_string(&ls).unwrap();

@@ -27,6 +27,9 @@ pub fn google() -> NhaCungCap {
     }
 }
 
+/// Chỉ đọc Gmail. Tách khỏi quyền Drive: Owner cho phép riêng, gỡ riêng.
+pub fn gmail() -> NhaCungCap { NhaCungCap { quyen: "https://www.googleapis.com/auth/gmail.readonly", them: &[("access_type", "offline"), ("prompt", "select_account consent")], ..google() } }
+
 #[derive(Clone)]
 pub struct Token { pub truy_cap: String, pub lam_moi: Option<String>, pub song_giay: u64 }
 

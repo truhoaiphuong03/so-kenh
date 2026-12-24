@@ -101,7 +101,7 @@ fn goi_bi_sua_thi_tu_choi() {
     assert!(b.dong_bo(&xa).is_err()); assert_eq!(b.doc("t", "o").unwrap(), None);
 }
 
-fn thu(td: &str, nd: &str) -> Thu { Thu { nguoi_gui: "x@y".into(), tieu_de: td.into(), noi_dung: nd.into(), luc: "2026-12-23T00:00:00Z".into() } }
+fn thu(td: &str, nd: &str) -> Thu { Thu { nguoi_gui: "x@y".into(), tieu_de: td.into(), noi_dung: nd.into(), luc: "2026-12-23T00:00:00Z".into(), den: vec![] } }
 
 #[test]
 fn loc_dung_ma_otp() {
@@ -299,4 +299,30 @@ fn sao_luu_giu_ca_tuan_va_thang() {
     assert!((193..200).all(|n| g.contains(&ngay(n))), "7 bản mới nhất");
     assert!(g.len() <= 17 && g.iter().any(|x| *x < ngay(100)), "vẫn còn bản của mấy tháng trước");
     assert_eq!(giu_sao_luu(&ds[..3]).len(), 3);
+}
+
+#[test]
+fn loc_ma_trong_thu_web_va_thu_chuyen_tiep() {
+    let ma = |td: &str, nd: &str| loc_ma(&thu(td, nd)).into_iter().filter(|u| u.gan).map(|u| (u.ma, u.chac)).collect::<Vec<_>>();
+    let mot = |m: &str| vec![(m.to_string(), true)];
+    // Thẻ lồng nhau, thụt dòng dài.
+    assert_eq!(ma("TikTok", &format!("<p>Your code is</p>{}<h1>482913</h1>", "\r\n                    <tr>".repeat(8))), mot("482913"));
+    // Số ở dòng sau, hay số phút ngay sau mã, không bị ghép vào mã.
+    for x in ["Mã của bạn là 482913<br>10 phút nữa hết hạn", "Mã của bạn là 482913 10 phút", "Mã: 482&nbsp;913", "Mã: 482-913", "Code: 4 8 2 9 1 3"] { assert_eq!(ma("", x), mot("482913"), "{x}"); }
+    // Ngày giờ trong phần đầu của thư chuyển tiếp.
+    assert_eq!(ma("FW: TikTok", "Sent: Thursday, December 24, 2026 10:15 AM\nSubject: Your verification code\n\n482913"), mot("482913"));
+    for x in ["Mã giao dịch 73519284, số tiền 500.000", "ZIP code 94043", "Mã đơn hàng 550123", "Gọi 0912 345678 để lấy mã", "Mã giảm giá trị 550,000 đồng"] { assert!(ma("", x).iter().all(|m| !m.1), "{x}: {:?}", ma("", x)); }
+    assert!(ma("", "Mã giao dịch 73519284").is_empty()); assert!(ma("", "ZIP code 94043").is_empty());
+    // Bảng màu và chú thích ẩn không sinh mã giả.
+    assert_eq!(ma("", "<!--[if mso]> code 777777 <![endif]--><td style='color:#123456'>Your code</td><td>482913</td>"), mot("482913"));
+    // Số nhà, mã bưu chính ở chân thư không thay chỗ mã thật; mã trông như năm vẫn nhận khi đứng ngay sau "code is".
+    assert_eq!(ma("Your code", "Your code is 2048\nMicrosoft, Redmond, WA 98052"), mot("2048"));
+    assert_eq!(ma("Your code", "<b>482</b> <b>913</b><p>Redmond, WA 98052</p>"), mot("482913"));
+    assert_eq!(ma("Your code", "<td>4</td><td>8</td><td>2</td><td>9</td><td>1</td><td>3</td><p>1601 Willow Road</p>"), mot("482913"));
+    assert_eq!(ma("", "Mã đăng nhập Facebook của bạn: 1983 4512"), mot("19834512"));
+    for x in ["Mã OTP 482913 24/12/2026 10:15", "Mã OTP 482913 550.000 VND"] { assert_eq!(ma("", x), mot("482913"), "{x}"); }
+    let v = ma("Xác nhận giao dịch", "Mã giao dịch: 98213455\nMã OTP: 482913"); assert_eq!(v[0], ("482913".into(), true), "{v:?}");
+    let noi = |td: &str, nd: &str| co_noi_toi_ma(&thu(td, nd));
+    for x in ["Mã GD 98213455", "Mã số đơn hàng 98213455", "Transaction code: 98213455", "Booking code 98213455", "Nhập mã NOEL giảm 50000 cho đơn 200000"] { assert!(!noi("Giao dịch thành công", x), "{x}"); }
+    for x in ["Your TikTok code is 482913", "Mã OTP 482913", "Mã xác nhận: 482913", "482913 is your verification code", "Use code 482913 to log in with your one-time code"] { assert!(noi("Hi", x), "{x}"); }
 }

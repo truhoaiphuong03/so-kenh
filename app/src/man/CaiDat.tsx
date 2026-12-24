@@ -39,7 +39,8 @@ export function CaiDat({ kiemBan }: { kiemBan: () => Promise<string> }) {
       <Dong ten="Tệp sổ" phu="Mang cả quyển sổ sang máy kia bằng USB, hoặc cất ra ổ rời. Tệp đã mã hoá, mở bằng mật khẩu chính hoặc mã khôi phục."><button disabled={!!dang} onClick={() => chay("xuat", xuat)}>Xuất tệp sổ</button><button disabled={!!dang} onClick={gop}>Gộp tệp từ máy kia</button></Dong>
     </Muc>
 
-    <Muc ten="Nhận mã Hotmail">
+    <Muc ten="Đọc thẳng Hotmail (không bắt buộc)">
+      <p className="nhat">Chỉ cần khi không dùng cách chuyển tiếp Hotmail về Gmail.</p>
       <form className="canh day-o" onSubmit={(e) => { e.preventDefault(); void lam(async () => { await lenh.luu("cai_dat:chung", "cai_dat", { ms_client_id: ms }); await nap(); }, "Đã lưu mã ứng dụng"); }}>
         <Truong ten="Mã ứng dụng Microsoft (Client ID)">{(t) => <input {...t} value={ms} onChange={(e) => setMs(e.target.value)} autoComplete="off" spellCheck={false} placeholder="Lấy ở entra.microsoft.com" />}</Truong><button disabled={ms.trim() === app}>Lưu</button></form>
     </Muc>

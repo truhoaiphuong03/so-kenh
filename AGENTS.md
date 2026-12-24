@@ -5,6 +5,7 @@
 - Xem giao diện bằng trình duyệt với lõi thật: chạy `SK_CONG=38200 cargo test -p so-kenh may_chu_xem_thu -- --ignored`, rồi trong `app/` chạy `npm run dev`, mở http://127.0.0.1:38201.
 - Giao diện: `chung.tsx` = ô nhập, hộp thoại, ô chọn liên kết dùng chung; `man/*` = từng màn (`Khoa.tsx` = đổi mật khẩu, mã khôi phục mới, xuất Excel; `SuaNhieu.tsx` = đổi nhiều hồ sơ). Hộp nhập liệu luôn dùng `Hop` để có sẵn chặn ngày gõ dở, hỏi trước khi bỏ và trả con trỏ.
 - `loi/src/bang_tinh.rs` = đọc và xuất Excel, `loi/src/tep.rs` = tệp sổ `.sokenh`. Nhập danh sách không bao giờ ghi đè ô đang có và không bỏ qua im lặng: khác thì ghi vào `khac`, hỏng thì ghi vào `loi`.
+- Nhận mã: `loi/src/thu.rs` (đọc Gmail/Graph, lọc mã), `so::nhan_gmail` (thư thuộc mail nào), `quet_ma` trong `main.rs` (lượt quét, dùng `voi_phien` để sổ khoá giữa chừng không mất mã). Sửa bộ lọc mã thì thêm mẫu vào `loc_ma_trong_thu_web_va_thu_chuyen_tiep`.
 - Trước khi build: `. ./moi-truong.sh` (Rust nằm trong `.cong-cu/`, không cài vào máy).
 - Kiểm: `cargo test --workspace` và `kiem-thu/tu-cap-nhat.sh` (Mac); Windows chạy tự động ở GitHub Actions khi đẩy lên main. App Mac mở thử: `./dong-goi-mac.sh` → `ban-thu/`.
 - `npx tauri build` cần FSEvents nên không chạy trong hộp cát của AI; chạy ở Terminal hoặc GitHub Actions.

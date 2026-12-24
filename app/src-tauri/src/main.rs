@@ -3,7 +3,7 @@ mod nho;
 use anyhow::{anyhow, Context, Result};
 use loi::{bang_tinh, dang_nhap as dn, drive::Drive, ket::{gop_khoa, ChiaKhoa, Khoa, KhoaMoi}, kho::{dong_bo_khoa, dong_bo_voi, mo_tu_xa, Kho, TEP_KHOA}, ma2fa, so, tep, thu};
 use serde_json::{json, Value};
-use std::{collections::{BTreeMap, HashSet}, path::PathBuf, sync::{atomic::{AtomicU64, Ordering::SeqCst}, Mutex}, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
+use std::{collections::{BTreeMap, HashMap, HashSet}, path::PathBuf, sync::{atomic::{AtomicU64, Ordering::SeqCst}, Mutex}, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
 use tauri::{AppHandle, Manager, Runtime, State};
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_updater::UpdaterExt;
@@ -11,6 +11,7 @@ use tauri_plugin_updater::UpdaterExt;
 #[derive(Default)]
 struct May {
     kho: Mutex<Option<Kho>>, google: Mutex<Option<Google>>, dang_dong_bo: Mutex<()>, da_dua: Mutex<HashSet<String>>, luot_cho: AtomicU64, luot_chep: AtomicU64,
+    gmail: Mutex<HashMap<String, PhienGmail>>, gmail_hong: Mutex<HashMap<String, (Instant, String, String)>>, dang_quet: Mutex<()>, phien: AtomicU64,
     /// Khoá do bản cũ đưa sang ngay sau khi cập nhật (Mac).
     tiep: Mutex<Option<Khoa>>,
     /// Chìa khoá mang mã khôi phục mới, chờ Owner báo đã ghi ra giấy mới có hiệu lực.
@@ -18,6 +19,9 @@ struct May {
     /// Tệp sổ vừa chọn, chờ nhập mật khẩu.
     tep_so: Mutex<Option<PathBuf>>,
 }
+/// Phiên đọc của một Gmail; chỉ nằm trong bộ nhớ, khoá sổ là quên.
+#[derive(Clone)]
+struct PhienGmail { goc: String, truy_cap: String, het: u64, luot_cuoi: u64, da_doc: HashSet<String> }
 #[derive(Clone)]
 struct Google { id: String, bi_mat: String, lam_moi: String }
 type Kq<T> = std::result::Result<T, String>;
@@ -80,8 +84,8 @@ fn trang_thai<R: Runtime>(a: AppHandle<R>, m: State<May>) -> Kq<Value> {
 fn khoa_kho<R: Runtime>(a: AppHandle<R>, m: State<May>, tay: bool) {
     // Tự tay khoá thì lần sau phải nhập mật khẩu chính, kể cả khi mở lại app.
     if let Ok(d) = thu_muc(&a) { if tay && nho::che_do(&d).is_some() && nho::dat_che_do(&d, false).is_err() { let _ = std::fs::remove_file(d.join(nho::TEP)); } }
-    m.luot_cho.fetch_add(1, SeqCst);
-    *m.kho.lock().unwrap() = None; *m.google.lock().unwrap() = None; m.da_dua.lock().unwrap().clear();
+    m.luot_cho.fetch_add(1, SeqCst); m.phien.fetch_add(1, SeqCst);
+    *m.kho.lock().unwrap() = None; *m.google.lock().unwrap() = None; m.da_dua.lock().unwrap().clear(); m.gmail.lock().unwrap().clear(); m.gmail_hong.lock().unwrap().clear();
 }
 
 #[tauri::command(async)]
@@ -434,7 +438,7 @@ fn noi_hotmail<R: Runtime>(a: AppHandle<R>, m: State<May>) -> Kq<String> {
         let id = voi_kho(&m, |k| k.doc(so::CAI_DAT, "ms_client_id"))?.context("chưa có mã ứng dụng Microsoft, hãy nhập ở Cài đặt")?;
         let t = dn::dang_nhap(&dn::microsoft(), &id, None, |u| mo_web(&a, u), Duration::from_secs(300))?;
         let dc = thu::dia_chi(&t.truy_cap)?;
-        voi_kho(&m, |k| so::gan_hotmail(k, &dc, &id, t.lam_moi.as_deref().context("Microsoft không trả token làm mới")?))
+        voi_kho(&m, |k| so::gan_mail(k, &dc, &id, t.lam_moi.as_deref().context("Microsoft không trả token làm mới")?))
     })())
 }
 
@@ -444,6 +448,7 @@ fn cho_ma<R: Runtime>(a: AppHandle<R>, m: State<May>, id: String, giay: u64) -> 
     loi((|| {
         let (mail, luot) = (id, m.luot_cho.fetch_add(1, SeqCst) + 1);
         let khoa = format!("ms:{mail}");
+        anyhow::ensure!(voi_kho(&m, |k| k.doc(&mail, "google_id"))?.is_none(), "Gmail được canh sẵn, mã tự hiện ở Lấy mã");
         let (id, goc, rieng) = voi_kho(&m, |k| Ok((k.doc(&mail, "client_id")?.context("thiếu mã ứng dụng")?, k.doc(&mail, "refresh_token")?.context("chưa kết nối")?, k.doc_cuc_bo(&khoa)?)))?;
         // Lưu kèm token gốc: nếu mail được kết nối lại thì bỏ token riêng cũ.
         let cu = rieng.and_then(|s| serde_json::from_str::<[String; 2]>(&s).ok()).filter(|x| x[0] == goc).map(|x| x[1].clone());
@@ -462,6 +467,82 @@ fn cho_ma<R: Runtime>(a: AppHandle<R>, m: State<May>, id: String, giay: u64) -> 
         // Có mã mà Owner đang ở app khác: nhấp nháy trên Dock / thanh tác vụ.
         if let Some(w) = a.get_webview_window("main").filter(|w| !ds.is_empty() && !w.is_focused().unwrap_or(true)) { let _ = w.request_user_attention(Some(tauri::UserAttentionType::Critical)); }
         Ok(ds)
+    })())
+}
+
+#[tauri::command(async)]
+fn noi_gmail<R: Runtime>(a: AppHandle<R>, m: State<May>) -> Kq<String> {
+    loi((|| {
+        let g = m.google.lock().unwrap().clone().context("hãy nối Google Drive ở Cài đặt trước, Gmail dùng chung mã Google đó")?;
+        let t = dn::dang_nhap(&dn::gmail(), &g.id, Some(&g.bi_mat), |u| mo_web(&a, u), Duration::from_secs(300))?;
+        let dc = thu::dia_chi_gmail(thu::GMAIL, &t.truy_cap).map_err(noi_ro_gmail)?;
+        voi_kho(&m, |k| so::gan_mail(k, &dc, &g.id, t.lam_moi.as_deref().context("Google không trả token làm mới")?))
+    })())
+}
+#[tauri::command(async)]
+fn ngat_mail(m: State<May>, id: String) -> Kq<()> { loi(voi_kho(&m, |k| { m.gmail.lock().unwrap().remove(&id); so::ngat_mail(k, &id) })) }
+
+/// Đổi lỗi của Google thành việc Owner cần làm.
+fn noi_ro_gmail(e: anyhow::Error) -> anyhow::Error {
+    let s = format!("{e:#}");
+    if s.contains("invalid_client") { anyhow!("mã Google (Client ID, Client secret) trên máy này không còn đúng") }
+    else if s.contains("invalid_grant") || s.contains("lỗi 401") { anyhow!("Google đã thu lại quyền đọc, hãy kết nối lại Gmail này") }
+    else if s.contains("lỗi 403") { anyhow!("Google chưa cho đọc thư. Hãy kết nối lại và đánh dấu ô cho phép đọc Gmail; nếu vẫn lỗi thì Gmail API chưa được bật") }
+    else { e }
+}
+/// Mở kho cho lượt quét của đúng lần mở sổ này. Sổ đã khoá (kể cả mở lại rồi) thì không ghi gì vào bộ nhớ, để lượt quét mới nhận lại mã.
+fn voi_phien<T>(m: &May, phien: u64, f: impl FnOnce(&mut Kho) -> Result<T>) -> Result<T> { voi_kho(m, |k| { anyhow::ensure!(m.phien.load(SeqCst) == phien, "sổ vừa khoá"); f(k) }) }
+/// Đọc một Gmail. Chỉ ghi nhớ thư đã đọc khi mã đã sẵn sàng đưa ra, để lỗi giữa chừng không làm mất mã.
+fn quet_mot(m: &May, phien: u64, goc_api: &str, id: &str, xin: &dyn Fn(&str) -> Result<dn::Token>) -> Result<Vec<so::MaMoi>> {
+    let goc = voi_phien(m, phien, |k| k.doc(id, "refresh_token"))?.context("chưa kết nối")?;
+    let cu = m.gmail.lock().unwrap().get(id).cloned();
+    let doi = |cu: Option<PhienGmail>| -> Result<PhienGmail> {
+        let t = xin(&goc)?;
+        let (luot_cuoi, da_doc) = cu.map_or((giay(), HashSet::new()), |x| (x.luot_cuoi, x.da_doc));
+        Ok(PhienGmail { goc: goc.clone(), truy_cap: t.truy_cap, het: giay() + t.song_giay.saturating_sub(120), luot_cuoi, da_doc })
+    };
+    // Kết nối lại thì token gốc đổi: xin quyền mới nhưng vẫn nhớ thư đã đọc.
+    let (mut p, moi_xin) = match cu { Some(p) if p.goc == goc && giay() < p.het => (p, false), cu => (doi(cu)?, true) };
+    // Lùi 15 phút; máy ngủ hay app bị tạm dừng lâu hơn thì lùi tới lượt đọc cuối, tối đa 6 giờ.
+    let luc = giay(); let tu = (luc - 900).min(p.luot_cuoi.saturating_sub(120)).max(luc - 6 * 3600);
+    let doc = |p: &PhienGmail| thu::gmail_moi(goc_api, &p.truy_cap, tu, |i| p.da_doc.contains(i));
+    let mut r = doc(&p);
+    // Quyền đọc ngắn hạn hết sớm hơn dự tính: xin lại một lần rồi mới coi là lỗi.
+    if !moi_xin && r.as_ref().is_err_and(|e| format!("{e:#}").contains("lỗi 401")) { p = doi(Some(p))?; r = doc(&p); }
+    // Ghi trong lúc giữ kho: sổ vừa khoá thì dừng, không để token nằm lại trong bộ nhớ.
+    voi_phien(m, phien, |k| {
+        let ra = r.and_then(|(x, du)| { let (ma, ds): (Vec<_>, Vec<_>) = x.into_iter().unzip(); let ra = so::nhan_gmail(k, id, &ds)?; p.da_doc.extend(ma); if du { p.luot_cuoi = luc; } Ok(ra) });
+        m.gmail.lock().unwrap().insert(id.into(), p);
+        ra
+    })
+}
+/// Như `quet_mot`, nhưng Gmail đang lỗi thì 30 giây mới thử lại, không làm chậm các Gmail khác. Kết nối lại thì thử ngay.
+fn quet_co_nghi(m: &May, phien: u64, id: &str) -> Result<Vec<so::MaMoi>> {
+    let (ung_dung, goc) = voi_phien(m, phien, |k| Ok((k.doc(id, "google_id")?.unwrap_or_default(), k.doc(id, "refresh_token")?.unwrap_or_default())))?;
+    if let Some((luc, g, chu)) = m.gmail_hong.lock().unwrap().get(id) { if *g == goc && luc.elapsed() < Duration::from_secs(30) { return Err(anyhow!("{chu}")); } }
+    let r = quet_mot(m, phien, thu::GMAIL, id, &|goc| {
+        let g = m.google.lock().unwrap().clone().context("máy này chưa nối Google Drive")?;
+        anyhow::ensure!(g.id == ung_dung, "Gmail này được nối bằng mã Google khác, hãy kết nối lại");
+        dn::lam_moi(&dn::gmail(), &g.id, Some(&g.bi_mat), goc)
+    }).map_err(noi_ro_gmail);
+    voi_phien(m, phien, |_| {
+        let mut h = m.gmail_hong.lock().unwrap();
+        match &r { Ok(_) => { h.remove(id); } Err(e) => { h.insert(id.into(), (Instant::now(), goc, format!("{e:#}"))); } }
+        Ok(())
+    })?;
+    r
+}
+/// Xem mọi Gmail đã kết nối một lượt. Trả về mã mới và Gmail nào đang lỗi.
+#[tauri::command(async)]
+fn quet_ma<R: Runtime>(a: AppHandle<R>, m: State<May>) -> Kq<Value> {
+    loi((|| {
+        let Ok(_mot) = m.dang_quet.try_lock() else { return Ok(json!({ "moi": [], "loi": [] })) };
+        let phien = m.phien.load(SeqCst);
+        let ds: Vec<String> = voi_phien(&m, phien, |k| so::danh_sach(k))?.into_iter().filter(|b| !b.xoa && b.ket_noi && b.gmail).map(|b| b.id).collect();
+        let (mut moi, mut hong) = (vec![], vec![]);
+        for id in ds { match quet_co_nghi(&m, phien, &id) { Ok(x) => moi.extend(x), Err(e) => hong.push(json!({ "id": id, "chu": format!("{e:#}") })) } }
+        if let Some(w) = a.get_webview_window("main").filter(|w| !moi.is_empty() && !w.is_focused().unwrap_or(true)) { let _ = w.request_user_attention(Some(tauri::UserAttentionType::Informational)); }
+        Ok(json!({ "moi": moi, "loi": hong }))
     })())
 }
 
@@ -516,7 +597,7 @@ async fn cap_nhat<R: Runtime>(a: AppHandle<R>) -> Kq<()> {
 fn gan_lenh<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
     b.plugin(tauri_plugin_opener::init()).plugin(tauri_plugin_dialog::init()).manage(May::default()).invoke_handler(tauri::generate_handler![
         trang_thai, tao_kho, mo_kho, mo_nho, dat_nho, khoa_kho, lay_tu_drive, noi_google, dong_bo, danh_sach, luu, luu_nhieu, dat_xoa, nhap, bi_mat, trung, lich_su, xem_cu, tra_lai, ma_2fa,
-        chep, chep_bi_mat, mo_link, ds_sao_luu, sao_luu, thu_sao_luu, khoi_phuc_sao_luu, noi_hotmail, cho_ma, dung_cho, kiem_cap_nhat, cap_nhat,
+        chep, chep_bi_mat, mo_link, ds_sao_luu, sao_luu, thu_sao_luu, khoi_phuc_sao_luu, noi_hotmail, noi_gmail, ngat_mail, quet_ma, cho_ma, dung_cho, kiem_cap_nhat, cap_nhat,
         doi_mat_khau, ma_khoi_phuc_moi, xong_ma_moi, xuat_so, chon_tep_so, mo_tep_so, gop_tep_so, xuat_excel, doc_danh_sach, dat_mau])
 }
 

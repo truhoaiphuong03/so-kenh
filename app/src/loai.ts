@@ -53,6 +53,8 @@ export function nguoc(so: So) {
 }
 export type DungBoi = (id: string) => BanGhi[];
 
+/** Mã gửi về mail này app có thấy không: đọc thẳng, hoặc qua Gmail mà nó chuyển tiếp tới. */
+export const nhanDuocMa = (so: So, b: BanGhi) => { const g = so.get(b.nhan_qua ?? ""); return b.ket_noi || (!!g && !g.xoa && g.ket_noi); };
 export const laHotmail = (d = "") => /@(hotmail|outlook|live|msn)\./.test(d);
 export const boDau = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D").toLowerCase();
 /** Chữ để tìm: của chính hồ sơ và tên những thứ nó nối tới. */
@@ -105,7 +107,7 @@ export const LOC: Record<string, { ten: string; la: (b: BanGhi, so: So, dungBoi:
   chua_ip: { ten: "Chưa có IP", la: (b, so) => conDung(b) && !noiToi(so, b, "ip") },
   co_kenh: { ten: "Đã gắn kênh", la: (b, _, d) => tinhTrang(b) === "dang_dung" && d(b.id).length > 0 },
   con_trong: { ten: "Còn trống", la: (b, _, d) => tinhTrang(b) === "dang_dung" && !d(b.id).length },
-  ket_noi: { ten: "Hotmail chưa kết nối", la: (b) => conDung(b) && laHotmail(b.o.dia_chi) && !b.ket_noi },
+  ket_noi: { ten: "Hotmail chưa nhận được mã", la: (b, so) => conDung(b) && laHotmail(b.o.dia_chi) && !nhanDuocMa(so, b) },
   het_han: { ten: "Hết hạn trong 7 ngày", la: (b) => !!b.o.het_han && conNgay(b.o.het_han) <= 7 },
   trung: { ten: "Mật khẩu cần chọn", la: (b) => b.trung.length > 0 },
 };

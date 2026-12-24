@@ -1,12 +1,15 @@
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as PhimReact, type ReactNode } from "react";
-import { lenh, type BanGhi, type DoiKhoa, type Loai, type TrangThai } from "./lenh";
+import { lenh, type BanGhi, type DoiKhoa, type Loai, type MaMoi, type TrangThai } from "./lenh";
 import { Bieu } from "./bieu";
 import { boDau, doanSang, tenCua, tenO, TEN_LOAI, TRANG_THAI, type DungBoi, type O, type So } from "./loai";
 
 export type Trang = "tong_quan" | "tk" | "mail" | "may_ip" | "otp" | "lich_su" | "cai_dat";
 /** `tt` = trạng thái, `loc` = một điều kiện trong LOC, `loai` = máy hay IP (hai bảng chung một trang). */
 export type LocBang = { tt?: string; loc?: string; loai?: Loai };
+/** Mã tự về từ các Gmail đã kết nối, mới nhất đứng đầu; `loi` = Gmail nào đang không đọc được. */
+export type CanhMa = { ds: MaMoi[]; loi: { id: string; chu: string }[] };
 export type Ung = {
+  canhMa: CanhMa;
   so: So; dungBoi: DungBoi; tt: TrangThai; nap: () => Promise<void>; napTT: () => Promise<void>;
   chonId: string | null; chon: (id: string | null) => void; ganDay: string[];
   sua: (loai: Loai, id?: string) => void; suaNhieu: (ids: string[]) => void; nhap: (l?: Loai) => void;

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNod
 import type { BanGhi, Loai } from "../lenh";
 import { dung, nhoMay, Sang, soChu, theoTen, TrangThaiChu, useChep, type LocBang } from "../chung";
 import { Bieu } from "../bieu";
-import { boDau, CAC_LOAI, chuTim, conNgay, hetHan, laHotmail, LOC, lyDo, ngayVN, noiToi, tenCua, TEN_LOAI, TEN_TRANG, tinhTrang, TRANG_THAI, type DungBoi, type So } from "../loai";
+import { boDau, CAC_LOAI, chuTim, conNgay, hetHan, LOC, lyDo, ngayVN, nhanDuocMa, noiToi, tenCua, TEN_LOAI, TEN_TRANG, tinhTrang, TRANG_THAI, type DungBoi, type So } from "../loai";
 
 type Canh = { so: So; dungBoi: DungBoi };
 /** `gia` = giá trị thật để sắp xếp; trống thì luôn xuống cuối. */
@@ -20,7 +20,7 @@ const COT: Record<Loai, Cot[]> = {
     { k: "may", ten: "Máy và IP", rong: "106px", lop: "phu1", gia: (b, c) => tenNoi(b, c.so, "may") ?? tenNoi(b, c.so, "ip"), o: (b, c) => { const m = tenNoi(b, c.so, "may"), i = tenNoi(b, c.so, "ip"); return m || i ? <span className="hai-dong"><span className="cat">{m ?? <span className="nhat">Chưa có máy</span>}</span><span className="cat nhat">{i ?? "Chưa có IP"}</span></span> : <Thieu />; } },
     ngayMua, trangThai, chep([["username", "User"], ["mat_khau", "Mật khẩu"], ["ma_2fa", "2FA"]], "168px"),
   ],
-  mail: [kenh, { k: "nhan_ma", ten: "Nhận mã", rong: "132px", lop: "phu1", gia: (b) => (b.ket_noi ? 0 : laHotmail(b.o.dia_chi) ? 1 : undefined), o: (b) => (laHotmail(b.o.dia_chi) ? <span className={"tt " + (b.ket_noi ? "noi" : "chua")}>{b.ket_noi ? "Đã kết nối" : "Chưa kết nối"}</span> : <span className="nhat cat">Không hỗ trợ</span>) }, ngayMua, trangThai, chep([["dia_chi", "Địa chỉ"], ["mat_khau", "Mật khẩu"], ["ma_2fa", "2FA"]], "184px")],
+  mail: [kenh, { k: "nhan_ma", ten: "Nhận mã", rong: "132px", lop: "phu1", gia: (b, c) => (nhanDuocMa(c.so, b) ? 0 : 1), o: (b, c) => { const co = nhanDuocMa(c.so, b); return <span className={"tt " + (co ? "noi" : "chua")}>{co ? "Có nhận" : "Chưa nhận"}</span>; } }, ngayMua, trangThai, chep([["dia_chi", "Địa chỉ"], ["mat_khau", "Mật khẩu"], ["ma_2fa", "2FA"]], "184px")],
   may: [chu("ma_may", "Mã máy"), chu("loai", "Loại máy", "phu1"), chu("vi_tri", "Để ở đâu", "phu2"), kenh, chep([["ma_may", "Mã máy"]], "88px")],
   ip: [chu("dia_chi", "Địa chỉ"), chu("nha_cung_cap", "Nhà cung cấp", "phu2"), { k: "het_han", ten: "Hạn dùng", rong: "156px", gia: (b) => b.o.het_han, o: (b) => (b.o.het_han ? <span className={conNgay(b.o.het_han) <= 7 ? "do" : ""}>{hetHan(b.o.het_han)}</span> : <span className="nhat">Không ghi</span>) }, kenh, chep([["dia_chi", "Địa chỉ"], ["mat_khau", "Mật khẩu"]], "148px")],
 };

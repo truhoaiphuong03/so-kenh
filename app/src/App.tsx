@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { lenh, type BanGhi, type Loai, type TrangThai } from "./lenh";
-import { chuDoiKhoa, chuLoi, dangGoDau, Hop, nhoMay, UngCtx, type LocBang, type Trang, type Ung } from "./chung";
+import { chuDoiKhoa, chuLoi, dangGoDau, Hop, nhoMay, UngCtx, type CanhMa, type LocBang, type Trang, type Ung } from "./chung";
 import { Bieu, type TenBieu } from "./bieu";
 import { nguoc, tenCua, TEN_LOAI } from "./loai";
 import { Cua } from "./man/Cua";
@@ -45,6 +45,7 @@ function TrongSo({ tt, napTT }: { tt: TrangThai; napTT: () => Promise<void> }) {
   const [thongBao, setThongBao] = useState<TB | null>(null);
   const [dongBo, setDB] = useState<Ung["dongBo"]>({ luc: null, loi: null, dang: false, lech: 0 });
   const [banMoi, setBanMoi] = useState<Ban | null>(null), [hopBan, setHopBan] = useState(false);
+  const [canhMa, setCanhMa] = useState<CanhMa>({ ds: [], loi: [] }), [chuaXem, setChuaXem] = useState(0);
   const oTim = useRef<HTMLInputElement>(null), dangDB = useRef(false);
 
   const bao = useCallback<Ung["bao"]>((chu, viec) => setThongBao({ chu, viec }), []);
@@ -123,6 +124,32 @@ function TrongSo({ tt, napTT }: { tt: TrangThai; napTT: () => Promise<void> }) {
     bao(`${tenCua(so.get(biXoa))} vừa bị xoá ở máy kia`, { ten: "Khôi phục", lam: () => void lam(async () => { await lenh.datXoa([biXoa], false); await nap(); setChonId(biXoa); }) });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [biXoa]);
+  // Canh mã: có Gmail đã kết nối thì cứ 5 giây xem một lượt; Gmail nào lỗi thì lõi tự thử thưa ra.
+  const coGmail = (ds ?? []).some((b) => !b.xoa && b.ket_noi && b.gmail), xemOtp = useRef(false), soRef = useRef(so), diRef = useRef(di); soRef.current = so; diRef.current = di;
+  xemOtp.current = trang === "otp" && !tim.trim();
+  useEffect(() => {
+    if (!coGmail) { setCanhMa((c) => (c.loi.length ? { ...c, loi: [] } : c)); return; }
+    let song = true, t = 0;
+    const quet = async () => {
+      let nghi = 5_000;
+      try {
+        const k = await lenh.quetMa();
+        // Đã nhận thì luôn đưa ra, kể cả khi vòng này vừa bị thay: lõi không trả lại mã cũ lần hai.
+        setCanhMa((c) => (!k.moi.length && JSON.stringify(c.loi) === JSON.stringify(k.loi) ? c : { ds: [...k.moi, ...c.ds].sort((a, b) => b.luc.localeCompare(a.luc)).slice(0, 30), loi: k.loi }));
+        if (k.moi.length) {
+          const m = k.moi.reduce((a, b) => (b.luc > a.luc ? b : a)), x = m.mail ? soRef.current.get(m.mail) : undefined, ve = x ? tenCua(x) : m.dia_chi;
+          if (!xemOtp.current) setChuaXem((n) => n + new Set(k.moi.map((y) => y.luc + y.dia_chi + y.tieu_de)).size);
+          if (!m.chac) bao(`Có thư gửi mã về ${ve}, hãy xem số nào đúng`, { ten: "Mở Lấy mã", lam: () => diRef.current("otp") });
+          else bao(`Mã ${m.ma} gửi về ${ve}`, { ten: "Chép mã", lam: () => void lam(() => lenh.chep(m.ma, true), "Đã chép mã, tự xoá sau 30 giây") });
+          await nap();
+        }
+      } catch { nghi = 30_000; }
+      if (song) t = window.setTimeout(quet, nghi);
+    };
+    void quet();
+    return () => { song = false; clearTimeout(t); };
+  }, [coGmail, bao, lam, nap]);
+  useEffect(() => { if (trang === "otp" && !tim.trim()) setChuaXem(0); }, [trang, tim]);
   if (!ds) return null;
 
   const xoaLuon = (ids: string[]) => lam(async () => {
@@ -134,10 +161,12 @@ function TrongSo({ tt, napTT }: { tt: TrangThai; napTT: () => Promise<void> }) {
     so, dungBoi, tt, nap, napTT, bao, lam, di, dongBo, dongBoNgay, chonId, chon, ganDay,
     sua: (loai, id) => setMau({ loai, id }), suaNhieu: setNhieu, nhap: (l = "tk") => setNhap(l),
     xoa: (ids) => { if (ids.length > 1 || ids.some((i) => dungBoi(i).length)) setHoiXoa(ids); else void xoaLuon(ids); },
-    choMa: (id) => { di("otp"); setCho({ id, lan: Date.now() }); },
+    canhMa,
+    // Gmail đã được canh sẵn: chỉ cần mở màn Lấy mã, mã về là hiện.
+    choMa: (id) => { const b = so.get(id); di("otp"); if (b?.ket_noi && !b.gmail) setCho({ id, lan: Date.now() }); else { const l = canhMa.loi.find((x) => x.id === (b?.gmail ? id : b?.nhan_qua)); bao(l ? `Chưa nhận được mã: ${l.chu}` : "App đang canh. Bấm gửi mã đi, mã về sẽ hiện ở đây."); } },
   };
   const dem = (l: Loai) => ds.filter((b) => b.loai === l && !b.xoa).length;
-  const soLuong: Partial<Record<Trang, number>> = { tk: dem("tk"), mail: dem("mail"), may_ip: dem("may") + dem("ip") };
+  const soLuong: Partial<Record<Trang, number>> = { tk: dem("tk"), mail: dem("mail"), may_ip: dem("may") + dem("ip"), otp: chuaXem || undefined };
   const hoSo = chonId ? so.get(chonId) : undefined, xemMa = trang === "otp" && !tim.trim(), dangTim = !!tim.trim(), phimLenh = tt.he === "macos" ? "⌘" : "Ctrl ";
   const phimTim = (e: React.KeyboardEvent) => {
     if (dangGoDau(e) || (e.key !== "Enter" && e.key !== "ArrowDown")) return;
@@ -148,7 +177,7 @@ function TrongSo({ tt, napTT }: { tt: TrangThai; napTT: () => Promise<void> }) {
     <div className="khung">
       <div className="gay" data-tauri-drag-region="">
         <div className="ten-app" data-tauri-drag-region="deep">Sổ Kênh</div>
-        <nav aria-label="Các trang">{MUC.map(([k, ten, b]) => <button key={k} aria-current={trang === k && !dangTim ? "page" : undefined} onClick={() => di(k)}><Bieu ten={b} /><span className="cat">{ten}</span>{soLuong[k] !== undefined && <span className="so dem">{soLuong[k]}</span>}</button>)}</nav>
+        <nav aria-label="Các trang">{MUC.map(([k, ten, b]) => <button key={k} aria-current={trang === k && !dangTim ? "page" : undefined} onClick={() => di(k)}><Bieu ten={b} /><span className="cat">{ten}</span>{soLuong[k] !== undefined && <span className={"so dem" + (k === "otp" ? " moi" : "")}>{soLuong[k]}{k === "otp" && <span className="an"> mã chưa xem</span>}</span>}</button>)}</nav>
         <div className="cuoi">
           {banMoi && <button className="co-ban" onClick={() => setHopBan(true)}>Cập nhật bản {banMoi.ban}</button>}
           <button className="dong-bo" onClick={() => di("cai_dat")}><i className={dongBo.loi || dongBo.lech ? "hong" : tt.google ? "tot" : ""} aria-hidden="true" />{!tt.google ? "Chỉ lưu trên máy này" : dongBo.loi ? "Chưa đồng bộ được" : dongBo.lech ? "Đồng hồ máy bị sai" : dongBo.luc ? `Đồng bộ lúc ${new Date(dongBo.luc).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}` : "Đang đồng bộ…"}</button>

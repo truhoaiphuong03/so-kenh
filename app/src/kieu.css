@@ -88,6 +88,7 @@ input[type=search]::-webkit-search-decoration { appearance: none; }
 .gay nav button[aria-current] { background: var(--giay); color: var(--muc); font-weight: 600; }
 .gay .dem { margin-left: auto; font-size: 13px; font-weight: 400; color: var(--tren-gay-nhat); }
 .gay [aria-current] .dem { color: var(--nhat); }
+.gay .dem.moi { padding: 0 7px; background: var(--da); color: var(--tren-da); font-weight: 600; }
 .gay .cuoi { margin-top: auto; padding: 16px 12px 0 0; display: grid; gap: 4px; }
 .gay .cuoi button { justify-content: flex-start; padding: 0 12px; font-size: 13px; font-weight: 400; min-height: 32px; }
 .gay .cuoi button:hover { background: var(--gay2); color: inherit; }

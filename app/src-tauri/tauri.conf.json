@@ -6,7 +6,7 @@
   "build": { "frontendDist": "../dist", "beforeBuildCommand": "npm run build" },
   "app": {
     "withGlobalTauri": true,
-    "windows": [{ "title": "Sổ Kênh", "width": 1240, "height": 800, "minWidth": 900, "minHeight": 600, "titleBarStyle": "Overlay", "hiddenTitle": true }],
+    "windows": [{ "title": "Sổ Kênh", "width": 1240, "height": 800, "minWidth": 900, "minHeight": 600, "titleBarStyle": "Overlay", "hiddenTitle": true, "backgroundThrottling": "disabled" }],
     "security": { "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost" }
   },
   "bundle": {

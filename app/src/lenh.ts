@@ -1,9 +1,11 @@
 // Mọi lệnh gọi xuống lõi Rust nằm ở đây.
 export type Loai = "tk" | "mail" | "may" | "ip";
-export type BanGhi = { id: string; loai: Loai | "cai_dat" | "thiet_bi"; o: Record<string, string>; co: string[]; trung: string[]; xoa: boolean; ket_noi: boolean; sua_luc: number };
+export type BanGhi = { id: string; loai: Loai | "cai_dat" | "thiet_bi"; o: Record<string, string>; co: string[]; trung: string[]; xoa: boolean; ket_noi: boolean; gmail: boolean; nhan_qua: string | null; sua_luc: number };
 export type TrangThai = { phien_ban: string; co_kho: boolean; dang_mo: boolean; google: boolean; thiet_bi: string | null; nho: boolean; tu_mo: boolean; he: string };
 export type DongLichSu = { hlc: string; id: string; o: string; gia_tri: string | null; bi_mat: boolean; may: string; luc: number };
 export type UngVien = { ma: string; nguoi_gui: string; tieu_de: string; luc: string; chac: boolean };
+/** Mã vừa về Gmail; `mail` trống khi địa chỉ nhận chưa có trong sổ. */
+export type MaMoi = { ma: string; nguoi_gui: string; tieu_de: string; luc: string; chac: boolean; mail: string | null; dia_chi: string };
 export type SaoLuu = { ten: string; luc: number; co: number };
 export type KetQuaNhap = { them: number; bo_sung: number; bo_qua: string[]; khac: { ten: string; loai: Loai; o: string }[]; loi: string[] };
 /** Máy kia vừa đổi mật khẩu chính / tạo mã khôi phục mới, và máy này đã nhận theo. */
@@ -59,6 +61,9 @@ export const lenh = {
   thuSaoLuu: (ten: string, matKhau: string) => goi<number>("thu_sao_luu", { ten, matKhau }),
   khoiPhuc: (ten: string, matKhau: string) => goi<number>("khoi_phuc_sao_luu", { ten, matKhau }),
   noiHotmail: () => goi<string>("noi_hotmail"),
+  noiGmail: () => goi<string>("noi_gmail"),
+  ngatMail: (id: string) => goi<void>("ngat_mail", { id }),
+  quetMa: () => goi<{ moi: MaMoi[]; loi: { id: string; chu: string }[] }>("quet_ma"),
   choMa: (id: string) => goi<UngVien[]>("cho_ma", { id, giay: 300 }),
   dungCho: () => goi<void>("dung_cho"),
   kiemCapNhat: () => goi<{ ban: string; noi_dung: string | null } | null>("kiem_cap_nhat"),

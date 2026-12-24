@@ -122,3 +122,53 @@ fn hotmail_ma_nam_trong_thu_rac_sau_khi_mang_loi() {
     // Lỗi liên tục thì báo, không chờ mãi.
     assert!(cho(|| thu_moi(&goc, "sai", "x"), |_| false, het, |_| true).unwrap_err().to_string().contains("401"));
 }
+
+#[test]
+fn gmail_nhan_ma_chuyen_tiep_va_biet_cua_mail_nao() {
+    use base64::{engine::general_purpose::URL_SAFE as B64, Engine};
+    let goc = may_chu(|_, u, _| {
+        let tra = |v: Value| (200, v.to_string().into_bytes(), String::new());
+        let thu = |dau: &[(&str, &str)], kieu: &str, nd: &str| tra(json!({"internalDate": "1782260000000", "payload": {"mimeType": "multipart/alternative",
+            "headers": dau.iter().map(|(a, b)| json!({"name": a, "value": b})).collect::<Vec<_>>(), "parts": [{"mimeType": kieu, "filename": "", "body": {"data": B64.encode(nd)}},
+            {"mimeType": "text/plain", "filename": "hoa-don.txt", "body": {"data": B64.encode("code 999999")}}]}}));
+        match u.path() {
+            "/profile" => tra(json!({"emailAddress": "Chu@Gmail.com"})),
+            "/messages" => { assert_eq!(tim(u, "includeSpamTrash").as_deref(), Some("true")); assert!(tim(u, "q").unwrap().starts_with("after:1782259000 ")); tra(json!({"messages": [{"id": "a"}, {"id": "b"}, {"id": "c"}, {"id": "d"}, {"id": "mat"}, {"id": "cu"}]})) }
+            // Chuyển tiếp của Outlook: người nhận gốc còn nguyên.
+            "/messages/a" => thu(&[("from", "\"TikTok\" <no-reply@TikTok.com>"), ("To", "Ga1@hotmail.com"), ("Subject", "482913 is your verification code")], "text/html", "<style>p{color:#111111}</style><p>Your code is <b>482913</b></p>"),
+            // Chỉ còn dấu vết ở Return-Path.
+            "/messages/b" => thu(&[("From", "x@tiktok.com"), ("To", "nhom@noi-khac.com"), ("Return-Path", "<ga2+SRS=aB/c=Yz=tiktok.com=x@hotmail.com>"), ("Subject", "Mã xác minh")], "text/plain", "Mã xác minh của bạn là 771204"),
+            // Thư gửi thẳng cho Gmail, và thư không có mã.
+            "/messages/c" => thu(&[("From", "g@x.com"), ("To", "chu@gmail.com"), ("Subject", "Login")], "text/plain", "Security code: 5512"),
+            "/messages/d" => thu(&[("From", "shop@x.com"), ("To", "chu@gmail.com"), ("Subject", "Đơn hàng")], "text/plain", "Tổng 550123 cho 3 món"),
+            "/messages/mat" => (404, b"{}".to_vec(), String::new()),
+            p => panic!("không được gọi {p}"),
+        }
+    });
+    assert_eq!(dia_chi_gmail(&goc, "tok").unwrap(), "chu@gmail.com");
+    let (ds, du) = gmail_moi(&goc, "tok", 1782259000, |i| i == "cu").unwrap(); assert!(du);
+    assert_eq!(ds.iter().map(|x| x.0.as_str()).collect::<Vec<_>>(), ["a", "b", "c", "d"]);
+    assert_eq!((ds[0].1.nguoi_gui.as_str(), ds[0].1.den[0].as_str()), ("no-reply@tiktok.com", "ga1@hotmail.com"));
+    assert!(gmail_moi(&goc, "sai", 1, |_| false).err().unwrap().to_string().contains("401"));
+
+    let t = Tam::moi(); let mut k = Kho::mo(&t.0.join("k.db"), ngau_nhien()).unwrap();
+    use loi::so::*;
+    let m = |k: &mut Kho, d: &str| luu(k, None, "mail", &O::from([("dia_chi".into(), Some(d.into()))])).unwrap();
+    let (m1, m2) = (m(&mut k, "ga1@hotmail.com"), m(&mut k, "ga2@hotmail.com"));
+    let g = gan_mail(&mut k, "chu@gmail.com", "1-a.apps.googleusercontent.com", "token-kin").unwrap();
+    let thu: Vec<Thu> = ds.into_iter().map(|x| x.1).collect();
+    let ma = nhan_gmail(&mut k, &g, &thu).unwrap();
+    assert_eq!(ma.iter().map(|x| (x.ma.as_str(), x.mail.clone().unwrap(), x.chac)).collect::<Vec<_>>(), [("482913", m1.clone(), true), ("771204", m2, true), ("5512", g.clone(), true)]);
+    let xem = |k: &Kho, id: &str| danh_sach(k).unwrap().into_iter().find(|b| b.id == id).unwrap();
+    assert_eq!(xem(&k, &m1).nhan_qua.as_deref(), Some(g.as_str())); assert!(xem(&k, &g).gmail && xem(&k, &g).nhan_qua.is_none());
+    // Lượt sau không ghi thêm vào lịch sử; ô nội bộ không lộ ra ngoài.
+    let truoc = k.lich_su(None, None, 500).unwrap().len(); nhan_gmail(&mut k, &g, &thu).unwrap(); assert_eq!(k.lich_su(None, None, 500).unwrap().len(), truoc);
+    assert!(lich_su(&k, None, None).unwrap().iter().all(|d| d.o == "dia_chi")); assert!(bi_mat(&k, &g, "refresh_token").is_err());
+    assert!(!serde_json::to_string(&danh_sach(&k).unwrap()).unwrap().contains("token-kin"));
+    // Hotmail chưa có trong sổ: nêu địa chỉ, không đoán. Quy tắc "Forward" đổi người gửi thành Hotmail.
+    let la = Thu { nguoi_gui: "x@y.com".into(), tieu_de: "code 123987".into(), den: vec!["la@hotmail.com".into()], ..Default::default() };
+    let chuyen = Thu { nguoi_gui: "ga1@hotmail.com".into(), tieu_de: "FW: code 654321".into(), den: vec!["chu@gmail.com".into()], ..Default::default() };
+    let ma = nhan_gmail(&mut k, &g, &[la, chuyen]).unwrap();
+    assert_eq!((ma[0].mail.clone(), ma[0].dia_chi.as_str(), ma[1].mail.clone()), (None, "la@hotmail.com", Some(m1)));
+    ngat_mail(&mut k, &g).unwrap(); assert!(!xem(&k, &g).ket_noi);
+}

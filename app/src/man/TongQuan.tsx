@@ -34,7 +34,7 @@ export function TongQuan() {
     [dem(tk, "chua_mail"), "kênh chưa ghi mail đăng nhập", "Bổ sung", "tk", { loc: "chua_mail" }],
     [dem(tk, "chua_may"), "kênh chưa ghi chạy trên máy nào", "Bổ sung", "tk", { loc: "chua_may" }],
     [dem(tk, "chua_ip"), "kênh chưa ghi dùng IP nào", "Bổ sung", "tk", { loc: "chua_ip" }],
-    [dem(mail, "ket_noi"), "Hotmail chưa kết nối để nhận mã", "Xem", "mail", { loc: "ket_noi" }],
+    [dem(mail, "ket_noi"), "Hotmail chưa nhận được mã trên app", "Xem", "mail", { loc: "ket_noi" }],
   ];
   const can = viec.filter((v) => v[0] > 0), nhac = !tt.google && Date.now() - nhoMay.doc("xuat_luc", 0) > 30 * 864e5;
   const gan = ganDay.map((id) => so.get(id)).filter((b): b is BanGhi => !!b && !b.xoa).slice(0, 6);
