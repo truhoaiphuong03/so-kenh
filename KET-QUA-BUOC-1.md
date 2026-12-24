@@ -42,9 +42,9 @@ Dự án Google Cloud `So Kenh` (trước là testgemini, Owner duyệt), Client
 Đã kiểm: app thật trên Mac cập nhật từ 0.1.3 lên 0.2.0; Mac gửi chìa khoá và gói đầu lên Drive lúc 06:03; PC thật cài 0.2.0 và gửi gói đầu vào cùng thư mục lúc 06:18.
 CHƯA ĐẠT: đồng bộ hai chiều. Owner báo đúng, nhưng tới 06:36 Drive không có gói nào sau 06:18 và kho trên Mac không ghi gì từ 06:13. Cần thử lại khi cả hai app đang mở khoá.
 
-## Đang làm: đọc Gmail và màn Mã mới · 24/12/2026 (nhánh `gmail-ma-moi`, chưa phát hành)
+## Bản 0.3.0 · 24/12/2026 · mã tự hiện từ Gmail
 Owner chọn cách không tốn phí: Hotmail bật chuyển tiếp về một Gmail, app đọc Gmail đó. Owner đã thử một Hotmail, Gmail nhận được thư.
-App xem Gmail mỗi 5 giây khi sổ đang mở, tự hiện mã kèm tên mail và kênh, có nút Chép. Quyền `gmail.readonly` xin riêng với Drive, dùng chung Client ID. Token Gmail nằm trong sổ mã hoá và đồng bộ sang máy kia; máy kia phải nối Google Drive và cùng bản mới.
-Đã kiểm: lõi 37/37, app 1/1, giao diện bấm thật với Gmail giả. Soát chéo hai lượt ra 14 và 9 phát hiện; đã sửa, phần sửa sau lượt hai mới qua bài kiểm, chưa soát chéo lại.
-Chưa kiểm: Gmail thật (chưa bật Gmail API), thư chuyển tiếp thật của Outlook, Windows, cửa sổ bị thu nhỏ lâu trên Windows (WebView2 có thể làm chậm lượt quét).
-Trước khi phát hành: Owner duyệt bật Gmail API ở dự án So Kenh và sửa trang quyền riêng tư (đang ghi app chỉ đọc tệp Drive do nó tạo).
+App xem Gmail mỗi 5 giây khi sổ đang mở, tự hiện mã kèm tên mail và kênh, có nút Chép. Quyền `gmail.readonly` xin riêng với Drive, dùng chung Client ID. Token Gmail nằm trong sổ mã hoá và đồng bộ sang máy kia; máy kia phải nối Google Drive và cùng bản 0.3.0.
+Owner duyệt 24/12: đã bật Gmail API ở dự án So Kenh (Enabled), đã sửa trang quyền riêng tư (6304375), đã phát hành.
+Đã kiểm: lõi 37/37, app 1/1, tách danh sách 19/19, tự cập nhật Mac đạt, Windows đạt 3/3 ở lượt 51474651820, giao diện bấm thử với Gmail giả. Soát chéo ba lượt ra 14, 9 và 7 phát hiện, đã sửa trừ mã có lẫn chữ cái (A7K2QX) chưa nhận; phần sửa sau lượt ba chỉ qua bài kiểm.
+Chưa kiểm: Gmail thật, thư chuyển tiếp thật của Outlook trong app, cửa sổ bị thu nhỏ lâu trên Windows (WebView2 có thể làm chậm lượt quét), đồng bộ hai chiều.
