@@ -55,4 +55,4 @@ Một số kênh của Owner dùng mail tạm fviainboxes.com. Web này không c
 
 ## Tên miền riêng nhận mã · 24/12/2026
 Owner duyệt: Cloudflare Email Routing của hoaiphuong.click bật Catch-all, mọi địa chỉ @hoaiphuong.click chuyển về Gmail mà app đang canh. Trước đó Catch-all tắt, không có luật nào khác; đã thêm Gmail này vào danh sách nơi nhận (Verified). Không đụng Brevo và DNS. Muốn thôi: tắt công tắc Catch-all.
-Owner đã kết nối Gmail thật, app ghi "Đang canh". Chưa kiểm: thư thật qua tên miền này, TikTok có nhận địa chỉ này không. Tên miền hết hạn 10/09/2027.
+Owner đã kết nối Gmail thật, app ghi "Đang canh". Đã thử 24/12: thư mã giả gửi từ Gmail khác tới thu1@hoaiphuong.click về Hộp thư đến, Owner xác nhận mã hiện trên app. Chưa kiểm: TikTok có nhận địa chỉ này không. Tên miền hết hạn 10/09/2027.
