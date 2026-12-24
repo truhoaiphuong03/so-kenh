@@ -73,5 +73,5 @@ Chưa kiểm: kênh riêng tư, kênh mới ít người theo dõi, bản Window
 Windows thêm sau cùng ngày: kho mã chuyển sang công khai (Owner duyệt) nên Actions chạy lại miễn phí; lượt 51531786270 đạt 3/3 (lõi, bộ cài, tự cập nhật), mở được trang mail tạm bằng WebView2. Bản công khai hai máy khớp SHA (`0a040b0b7438…`, `37fad8ffe81b…`) và chữ ký đúng.
 Kho mã CÔNG KHAI: không đưa địa chỉ mail thật, khoá, dữ liệu sổ vào git, kể cả trong tệp ghi chép.
 
-## Chờ phát hành (nhánh `ma-khoi-phuc`) · 24/12/2026 · nút "Lấy mã Microsoft"
-Hồ sơ Hotmail có mail khôi phục @fviainboxes.com: bấm là app đọc mã Microsoft gửi về đó. Bài kiểm lõi, tsc, giao diện đạt; bấm thử trong sổ giả đạt. Phần đọc trang đã lấy đúng một mã Microsoft thật trên Mac. Chưa thử nút này trên Windows.
+## Bản 0.3.4 · 24/12/2026 · nút "Lấy mã Microsoft"
+Hồ sơ Hotmail có mail khôi phục @fviainboxes.com: bấm là app đọc mã Microsoft gửi về đó. Bài kiểm lõi, tsc, giao diện đạt; bấm thử trong sổ giả đạt. Phần đọc trang đã lấy đúng một mã Microsoft thật trên Mac. Actions 51570609970 đạt 3/3; bản công khai hai máy khớp SHA (`3e866dbbc2a0…`, `29f9d08b1c7b…`) và chữ ký đúng. Chưa thử nút này trên PC thật.
