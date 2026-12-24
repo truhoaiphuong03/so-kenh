@@ -129,13 +129,15 @@ function TrongSo({ tt, napTT }: { tt: TrangThai; napTT: () => Promise<void> }) {
   xemOtp.current = trang === "otp" && !tim.trim();
   useEffect(() => {
     if (!coGmail) { setCanhMa((c) => (c.loi.length ? { ...c, loi: [] } : c)); return; }
-    let song = true, t = 0;
+    let song = true, t = 0, dau = true;
     const quet = async () => {
       let nghi = 5_000;
       try {
-        const k = await lenh.quetMa();
+        const k = await lenh.quetMa(dau);
+        if (k.cu === null) { if (song) t = window.setTimeout(quet, 1_000); return; } // lượt trước còn đang chạy
+        const nhan = [...k.moi, ...k.cu]; dau = false;
         // Đã nhận thì luôn đưa ra, kể cả khi vòng này vừa bị thay: lõi không trả lại mã cũ lần hai.
-        setCanhMa((c) => (!k.moi.length && JSON.stringify(c.loi) === JSON.stringify(k.loi) ? c : { ds: [...k.moi, ...c.ds].sort((a, b) => b.luc.localeCompare(a.luc)).slice(0, 30), loi: k.loi }));
+        setCanhMa((c) => (!nhan.length && JSON.stringify(c.loi) === JSON.stringify(k.loi) ? c : { ds: [...new Map([...c.ds, ...nhan].map((m) => [m.luc + m.ma + m.dia_chi, m])).values()].sort((a, b) => b.luc.localeCompare(a.luc)).slice(0, 30), loi: k.loi }));
         if (k.moi.length) {
           const m = k.moi.reduce((a, b) => (b.luc > a.luc ? b : a)), x = m.mail ? soRef.current.get(m.mail) : undefined, ve = x ? tenCua(x) : m.dia_chi;
           if (!xemOtp.current) setChuaXem((n) => n + new Set(k.moi.map((y) => y.luc + y.dia_chi + y.tieu_de)).size);

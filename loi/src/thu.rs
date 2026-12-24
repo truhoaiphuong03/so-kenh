@@ -97,18 +97,23 @@ fn phan_thu(p: &serde_json::Value, chu: &mut String, web: &mut String) {
     for c in p["parts"].as_array().into_iter().flatten() { phan_thu(c, chu, web); }
 }
 
-static BO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?is)<!--.*?-->|<(?:style|script|head)\b.*?</(?:style|script|head)>|<[^>]+>|https?://\S+").unwrap());
-static KY_HIEU: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"&#?\w+;").unwrap());
+static BO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?is)<!--.*?-->|<(?:style|script|head)\b.*?</(?:style|script|head)>|<[^>]+>|https?://[^\s<>\x22]+").unwrap());
+static KY_HIEU: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"&(#?\w+);").unwrap());
 static TRANG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s+").unwrap());
 static SO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[0-9]+(?:[ -][0-9]+)*").unwrap());
 static GOI_Y: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)one[- ]time|passcode|\bcode\b|\botp\b|\bmã\b").unwrap());
 /// "Mã" và "code" không phải mã đăng nhập: bỏ đi trước khi xét chữ gần số.
-static MA_KHAC: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\bmã\s+(?:số\s+(?:thuế|đơn|khách|giao)|giao\s+dịch|gd\b|đơn|vận\s+đơn|giảm|khuyến\s+mãi|ưu\s+đãi|khách\s+hàng|kh\b|sản\s+phẩm|sp\b|bưu|tham\s+chiếu|hoá\s+đơn|hóa\s+đơn|đặt|qr\b|sinh\s+viên|nhân\s+viên)|\b(?:zip|postal|post|promo|promotion|discount|coupon|voucher|order|tracking|transaction|booking|reference|country|area|error|gift|product|qr|swift|status)\s+code").unwrap());
+const TEN_MA_KHAC: &str = r"\bmã\s+(?:số\s+(?:thuế|đơn|khách|giao)|giao\s+dịch|gd\b|đơn|vận\s+đơn|giảm|khuyến\s+mãi|ưu\s+đãi|khách\s+hàng|kh\b|sản\s+phẩm|sp\b|bưu|tham\s+chiếu|hoá\s+đơn|hóa\s+đơn|đặt\s+(?:chỗ|phòng|hàng|vé|xe|bàn)|yêu\s+cầu|qr\b|sinh\s+viên|nhân\s+viên)|\b(?:zip|postal|post|promo|promotion|discount|coupon|voucher|order|tracking|transaction|booking|reference|country|area|error|gift|product|qr|swift|status)\s+code";
+static MA_KHAC: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!("(?i){TEN_MA_KHAC}")).unwrap());
+/// Cả tên lẫn số của mã khác: "Mã yêu cầu: 73519284".
+static SO_MA_KHAC: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!(r"(?i)(?:{TEN_MA_KHAC})(?:\s+(?:hàng|giá|điện))?(?:\s+(?:là|is))?[\s:#]{{0,6}}[0-9]+\b")).unwrap());
 /// Chữ chỉ có trong thư gửi mã đăng nhập. Thư không có chữ nào như vậy thì số trong đó không được báo là mã.
 static THU_MA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\b(?:verification|security|log[- ]?in|sign[- ]?in|confirmation|access|authentication|auth|single[- ]use|your(?:\s+\w+){0,2})\s+code\b|\bcode\s+(?:is|to\s+(?:verify|log|sign|confirm))\b|\bone[- ]time\b|\bpasscode\b|\botp\b|\bmã\s+(?:xác|bảo\s+mật|đăng\s+nhập|đăng\s+ký|của\s+bạn|pin\b|kích\s+hoạt)").unwrap());
 static TIEU_DE_MA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)verif|security|log[- ]?in|sign[- ]?in|authenticat|\bcode\b|xác\s+(?:minh|thực)|đăng\s+nhập|bảo\s+mật|\bmã\b").unwrap());
 /// Đứng ngay trước số: "code is", "Mã OTP:", "mã của bạn là".
-static NGAY_TRUOC: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\b(?:code|mã|otp|passcode)\b[^\d\n]{0,40}(?:\bis|\blà|:)\s*$").unwrap());
+static NGAY_TRUOC: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\b(?:code|mã|otp|passcode)\b[^\d\n.?!:]{0,40}(?:\bis|\blà|:)\s*$").unwrap());
+/// Số điện thoại hỗ trợ và số định danh có ghi rõ tên: bỏ hẳn, vì hay đứng sau câu "không chia sẻ mã này".
+static SO_KHAC: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\b(?:hotline|tổng\s+đài|call(?:\s+us)?|gọi|tel|phone|liên\s+hệ|sđt|điện\s+thoại|zalo|fax|(?:user|request|case|ticket|account|customer|transaction|order|reference|session)\s+id)\b(?:\s+(?:at|on|số|miễn\s+phí|hỗ\s+trợ|cskh))?[\s:(+.]{0,6}[0-9](?:[ .-]?[0-9])*").unwrap());
 /// Số nhà và mã bưu chính ở chân thư: "Redmond, WA 98052", "1601 Willow Road".
 static BANG_MY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b[A-Z]{2}\s$").unwrap());
 static SO_NHA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^\s(?:\w+\s){1,3}(?:road|rd|street|st|avenue|ave|blvd|boulevard|way|drive|parkway|pkwy)\b").unwrap());
@@ -122,8 +127,21 @@ pub fn co_noi_toi_ma(t: &Thu) -> bool { THU_MA.is_match(&MA_KHAC.replace_all(&ch
 
 /// Bỏ thẻ web. Chỗ có thẻ hay xuống dòng thành "\n" để hai số ở hai dòng không bị ghép làm một; khoảng trắng thừa gom lại để không đẩy chữ "mã" ra xa số.
 fn chu_tron(s: &str) -> String {
-    let s = BO.replace_all(s, "\n"); let s = KY_HIEU.replace_all(&s, " ");
-    TRANG.replace_all(&s, |c: &regex::Captures| if c[0].contains(['\n', '\r']) { "\n" } else { " " }).into_owned()
+    let s = BO.replace_all(s, "\n"); let s = KY_HIEU.replace_all(&s, |c: &regex::Captures| ky_hieu(&c[1]));
+    let s = TRANG.replace_all(&s, |c: &regex::Captures| if c[0].contains(['\n', '\r']) { "\n" } else { " " }).into_owned();
+    // Mã luôn ở phần đầu; cắt thư quá dài để không làm app khựng.
+    let s: String = s.chars().take(40_000).collect();
+    let s = SO_KHAC.replace_all(&s, " ");
+    SO_MA_KHAC.replace_all(&s, " ").into_owned()
+}
+/// "#227", "#xE3", "atilde" → "ã". Ký hiệu khác thành khoảng trắng.
+fn ky_hieu(t: &str) -> String {
+    const CHU: [(&str, &str, &str); 10] = [("a", "acute grave tilde circ", "áàãâ"), ("e", "acute grave circ", "éèê"), ("i", "acute grave", "íì"), ("o", "acute grave tilde circ", "óòõô"), ("u", "acute grave", "úù"),
+        ("A", "acute grave tilde circ", "ÁÀÃÂ"), ("E", "acute grave circ", "ÉÈÊ"), ("I", "acute grave", "ÍÌ"), ("O", "acute grave tilde circ", "ÓÒÕÔ"), ("U", "acute grave", "ÚÙ")];
+    let c = if let Some(s) = t.strip_prefix('#') {
+        s.strip_prefix(['x', 'X']).map_or_else(|| s.parse().ok(), |h| u32::from_str_radix(h, 16).ok()).and_then(char::from_u32)
+    } else { CHU.iter().find_map(|(g, dau, ra)| { let d = t.strip_prefix(g)?; dau.split(' ').position(|x| x == d).and_then(|i| ra.chars().nth(i)) }) };
+    c.filter(|c| c.is_alphanumeric() || ".:,-".contains(*c)).map_or(" ".into(), String::from)
 }
 fn la_nam(x: &str) -> bool { x.len() == 4 && (x.starts_with("19") || x.starts_with("20")) }
 /// Các số có thể là mã trong một cụm như "482913", "482 913", "482913 10".
@@ -155,9 +173,10 @@ pub fn loc_ma(t: &Thu) -> Vec<UngVien> {
         let (gan, ngay) = (GOI_Y.is_match(&a) || GOI_Y.is_match(&b), NGAY_TRUOC.is_match(&a));
         for (i, ma) in tach_so(&n).into_iter().enumerate() {
             let ngay = ngay && i == 0;
-            if !(4..=8).contains(&ma.len()) || (la_nam(&ma) && !ngay) { continue; }
-            if !ngay && ((ma.len() == 5 && BANG_MY.is_match(&chu[..m.start()])) || (ma.len() <= 5 && SO_NHA.is_match(&chu[m.end()..]))) { continue; }
-            match ds.iter_mut().find(|x| x.0 == ma) { Some(x) => { x.1 |= gan; x.2 |= ngay; } None => ds.push((ma, gan, ngay)) }
+            if !(4..=8).contains(&ma.len()) || (la_nam(&ma) && !ngay) || (ma.len() == 8 && !ngay && (ma.starts_with("1900") || ma.starts_with("1800"))) { continue; }
+            if !ngay && ((ma.len() == 5 && BANG_MY.is_match(&chu[dau..m.start()])) || (ma.len() <= 5 && SO_NHA.is_match(&chu[m.end()..cuoi]))) { continue; }
+            let day = ds.len() >= 200;
+            match ds.iter_mut().find(|x| x.0 == ma) { Some(x) => { x.1 |= gan; x.2 |= ngay; } None if !day => ds.push((ma, gan, ngay)), None => {} }
         }
     }
     let (so_gan, so_ngay) = (ds.iter().filter(|x| x.1).count(), ds.iter().filter(|x| x.2).count());

@@ -108,10 +108,10 @@ fn di_het_mot_vong() {
 
     // Gmail: có mã thì đưa ra đúng một lần; khoá sổ là quên phiên; Gmail lỗi được nêu tên, không làm hỏng cả lượt.
     assert!(goi(&w, "noi_gmail", json!({})).unwrap_err().as_str().unwrap().contains("Google Drive"));
-    assert_eq!(g("quet_ma", json!({})), json!({ "moi": [], "loi": [] }));
+    assert_eq!(g("quet_ma", json!({ "dau": true })), json!({ "moi": [], "loi": [], "cu": [] }));
     let m = w.state::<May>();
     let gm = voi_kho(&m, |k| so::gan_mail(k, "chu@gmail.com", "1-a.apps.googleusercontent.com", "goc")).unwrap();
-    assert_eq!(g("quet_ma", json!({}))["loi"][0]["id"], json!(gm)); assert!(goi(&w, "cho_ma", json!({ "id": gm, "giay": 1 })).is_err());
+    assert_eq!(g("quet_ma", json!({ "dau": false }))["loi"][0]["id"], json!(gm)); assert!(goi(&w, "cho_ma", json!({ "id": gm, "giay": 1 })).is_err());
     let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap(); let goc = format!("http://{}", l.local_addr().unwrap());
     std::thread::spawn(move || for s in l.incoming() {
         use std::io::{BufRead, BufReader, Write};
@@ -123,6 +123,8 @@ fn di_het_mot_vong() {
     });
     let xin = |_: &str| Ok(dn::Token { truy_cap: "moi".into(), lam_moi: None, song_giay: 3600 }); let phien = m.phien.load(SeqCst); let quet = || quet_mot(&m, phien, &goc, &gm, &xin);
     let x = quet().unwrap(); assert_eq!((x.len(), x[0].ma.as_str(), x[0].dia_chi.as_str()), (1, "482913", "a@hotmail.com"));
+    // Giao diện nạp lại (F5): mã đã đưa ra vẫn lấy lại được.
+    assert_eq!(g("quet_ma", json!({ "dau": true }))["cu"][0]["ma"], "482913"); assert_eq!(g("quet_ma", json!({ "dau": false }))["cu"], json!([]));
     // Quyền ngắn hạn hết giữa chừng: tự xin lại, không báo lỗi, không đưa lại mã cũ.
     m.gmail.lock().unwrap().get_mut(&gm).unwrap().truy_cap = "hong".into(); assert!(quet().unwrap().is_empty()); assert_eq!(m.gmail.lock().unwrap()[&gm].truy_cap, "moi");
     g("khoa_kho", json!({ "tay": false })); assert!(m.gmail.lock().unwrap().is_empty()); assert!(quet().is_err()); assert!(m.gmail_hong.lock().unwrap().is_empty());
@@ -159,7 +161,7 @@ fn may_chu_xem_thu() {
                 let gm = voi_kho(&m, |k| so::danh_sach(k))?.into_iter().find(|b| b.gmail && b.ket_noi).context("chưa có Gmail")?.id;
                 let thu = |phut: i64, den: &str, td: &str| Ok::<_, anyhow::Error>(thu::Thu { nguoi_gui: "register@account.tiktok.com".into(), tieu_de: td.into(), noi_dung: String::new(), den: vec![den.into()], luc: (time::OffsetDateTime::now_utc() - time::Duration::minutes(phut)).format(&time::format_description::well_known::Rfc3339)? });
                 let ds = match n { 0 => vec![thu(14, "ga1@hotmail.com", "118204 is your verification code")?, thu(3, "la@hotmail.com", "Mã xác minh 905512")?], 3 => vec![thu(0, "ga2@hotmail.com", "482913 is your verification code")?], _ => vec![] };
-                Ok(json!({ "moi": voi_kho(&m, |k| so::nhan_gmail(k, &gm, &ds))?, "loi": [] }))
+                Ok(json!({ "moi": voi_kho(&m, |k| so::nhan_gmail(k, &gm, &ds))?, "loi": [], "cu": [] }))
             })()).map_err(Value::from),
             "chep_bi_mat" => goi(&w, if v["o"] == "ma_2fa" { "ma_2fa" } else { "bi_mat" }, v).map(|_| Value::Null),
             l => goi(&w, l, v),

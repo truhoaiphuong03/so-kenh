@@ -12,6 +12,8 @@ use tauri_plugin_updater::UpdaterExt;
 struct May {
     kho: Mutex<Option<Kho>>, google: Mutex<Option<Google>>, dang_dong_bo: Mutex<()>, da_dua: Mutex<HashSet<String>>, luot_cho: AtomicU64, luot_chep: AtomicU64,
     gmail: Mutex<HashMap<String, PhienGmail>>, gmail_hong: Mutex<HashMap<String, (Instant, String, String)>>, dang_quet: Mutex<()>, phien: AtomicU64,
+    /// Mã đã đưa ra từ lúc mở sổ, để giao diện nạp lại (F5) thì vẫn còn. Khoá sổ là quên.
+    ma_gan: Mutex<Vec<so::MaMoi>>,
     /// Khoá do bản cũ đưa sang ngay sau khi cập nhật (Mac).
     tiep: Mutex<Option<Khoa>>,
     /// Chìa khoá mang mã khôi phục mới, chờ Owner báo đã ghi ra giấy mới có hiệu lực.
@@ -85,7 +87,7 @@ fn khoa_kho<R: Runtime>(a: AppHandle<R>, m: State<May>, tay: bool) {
     // Tự tay khoá thì lần sau phải nhập mật khẩu chính, kể cả khi mở lại app.
     if let Ok(d) = thu_muc(&a) { if tay && nho::che_do(&d).is_some() && nho::dat_che_do(&d, false).is_err() { let _ = std::fs::remove_file(d.join(nho::TEP)); } }
     m.luot_cho.fetch_add(1, SeqCst); m.phien.fetch_add(1, SeqCst);
-    *m.kho.lock().unwrap() = None; *m.google.lock().unwrap() = None; m.da_dua.lock().unwrap().clear(); m.gmail.lock().unwrap().clear(); m.gmail_hong.lock().unwrap().clear();
+    *m.kho.lock().unwrap() = None; *m.google.lock().unwrap() = None; m.da_dua.lock().unwrap().clear(); m.gmail.lock().unwrap().clear(); m.gmail_hong.lock().unwrap().clear(); m.ma_gan.lock().unwrap().clear();
 }
 
 #[tauri::command(async)]
@@ -511,7 +513,7 @@ fn quet_mot(m: &May, phien: u64, goc_api: &str, id: &str, xin: &dyn Fn(&str) -> 
     if !moi_xin && r.as_ref().is_err_and(|e| format!("{e:#}").contains("lỗi 401")) { p = doi(Some(p))?; r = doc(&p); }
     // Ghi trong lúc giữ kho: sổ vừa khoá thì dừng, không để token nằm lại trong bộ nhớ.
     voi_phien(m, phien, |k| {
-        let ra = r.and_then(|(x, du)| { let (ma, ds): (Vec<_>, Vec<_>) = x.into_iter().unzip(); let ra = so::nhan_gmail(k, id, &ds)?; p.da_doc.extend(ma); if du { p.luot_cuoi = luc; } Ok(ra) });
+        let ra = r.and_then(|(x, du)| { let (ma, ds): (Vec<_>, Vec<_>) = x.into_iter().unzip(); let ra = so::nhan_gmail(k, id, &ds)?; p.da_doc.extend(ma); let mut g = m.ma_gan.lock().unwrap(); g.extend(ra.iter().cloned()); let thua = g.len().saturating_sub(30); g.drain(..thua); if du { p.luot_cuoi = luc; } Ok(ra) });
         m.gmail.lock().unwrap().insert(id.into(), p);
         ra
     })
@@ -532,17 +534,18 @@ fn quet_co_nghi(m: &May, phien: u64, id: &str) -> Result<Vec<so::MaMoi>> {
     })?;
     r
 }
-/// Xem mọi Gmail đã kết nối một lượt. Trả về mã mới và Gmail nào đang lỗi.
+/// Xem mọi Gmail đã kết nối một lượt. Trả về mã mới và Gmail nào đang lỗi. `dau` = giao diện vừa mở: kèm các mã đã đưa ra trước đó.
 #[tauri::command(async)]
-fn quet_ma<R: Runtime>(a: AppHandle<R>, m: State<May>) -> Kq<Value> {
+fn quet_ma<R: Runtime>(a: AppHandle<R>, m: State<May>, dau: bool) -> Kq<Value> {
     loi((|| {
-        let Ok(_mot) = m.dang_quet.try_lock() else { return Ok(json!({ "moi": [], "loi": [] })) };
+        let Ok(_mot) = m.dang_quet.try_lock() else { return Ok(json!({ "moi": [], "loi": [], "cu": null })) };
         let phien = m.phien.load(SeqCst);
+        let cu = if dau { m.ma_gan.lock().unwrap().clone() } else { vec![] };
         let ds: Vec<String> = voi_phien(&m, phien, |k| so::danh_sach(k))?.into_iter().filter(|b| !b.xoa && b.ket_noi && b.gmail).map(|b| b.id).collect();
         let (mut moi, mut hong) = (vec![], vec![]);
         for id in ds { match quet_co_nghi(&m, phien, &id) { Ok(x) => moi.extend(x), Err(e) => hong.push(json!({ "id": id, "chu": format!("{e:#}") })) } }
         if let Some(w) = a.get_webview_window("main").filter(|w| !moi.is_empty() && !w.is_focused().unwrap_or(true)) { let _ = w.request_user_attention(Some(tauri::UserAttentionType::Informational)); }
-        Ok(json!({ "moi": moi, "loi": hong }))
+        Ok(json!({ "moi": moi, "loi": hong, "cu": cu }))
     })())
 }
 

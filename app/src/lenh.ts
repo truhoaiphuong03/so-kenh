@@ -63,7 +63,8 @@ export const lenh = {
   noiHotmail: () => goi<string>("noi_hotmail"),
   noiGmail: () => goi<string>("noi_gmail"),
   ngatMail: (id: string) => goi<void>("ngat_mail", { id }),
-  quetMa: () => goi<{ moi: MaMoi[]; loi: { id: string; chu: string }[] }>("quet_ma"),
+  /** `cu` là null khi một lượt quét khác còn đang chạy. */
+  quetMa: (dau: boolean) => goi<{ moi: MaMoi[]; loi: { id: string; chu: string }[]; cu: MaMoi[] | null }>("quet_ma", { dau }),
   choMa: (id: string) => goi<UngVien[]>("cho_ma", { id, giay: 300 }),
   dungCho: () => goi<void>("dung_cho"),
   kiemCapNhat: () => goi<{ ban: string; noi_dung: string | null } | null>("kiem_cap_nhat"),

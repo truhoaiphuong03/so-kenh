@@ -325,4 +325,14 @@ fn loc_ma_trong_thu_web_va_thu_chuyen_tiep() {
     let noi = |td: &str, nd: &str| co_noi_toi_ma(&thu(td, nd));
     for x in ["Mã GD 98213455", "Mã số đơn hàng 98213455", "Transaction code: 98213455", "Booking code 98213455", "Nhập mã NOEL giảm 50000 cho đơn 200000"] { assert!(!noi("Giao dịch thành công", x), "{x}"); }
     for x in ["Your TikTok code is 482913", "Mã OTP 482913", "Mã xác nhận: 482913", "482913 is your verification code", "Use code 482913 to log in with your one-time code"] { assert!(noi("Hi", x), "{x}"); }
+    // Số hỗ trợ sau câu "không chia sẻ mã" không được thay chỗ mã.
+    for x in ["Mã OTP của Quý khách\n482913\nVui lòng không cung cấp mã này cho bất kỳ ai. Hotline: 1900 9247", "Mã xác minh của bạn\n482913\nKhông chia sẻ mã này với bất kỳ ai. Tổng đài: 19001221",
+        "Your code\n482913\nDon't share this code. Need help? User ID: 7284913", "Mã yêu cầu: 73519284\nMã xác minh\n482913", "482913\nDon't share this code with anyone.", "Mã đặt lại mật khẩu của bạn là 482913", "Không chia sẻ mã 482913 với bất kỳ ai"] { assert_eq!(ma("TikTok", x), mot("482913"), "{x}"); }
+    assert_eq!(ma("482913 là mã xác minh Shopee của bạn", "Nhập 482913. Không chia sẻ mã này với bất kỳ ai. Hotline: 19001221"), mot("482913"));
+    for x in ["TK 0071000123456 +500,000 VND. Không cung cấp mật khẩu, mã OTP cho bất kỳ ai. Hotline 1900 9247", "Số dư 5,000,000 VND. Không cung cấp mã OTP cho bất kỳ ai. CSKH: 1900 2200"] { assert!(ma("Thông báo biến động số dư", x).is_empty(), "{x}: {:?}", ma("", x)); }
+    // Chữ có dấu viết bằng ký hiệu HTML; link dính liền ô chứa mã.
+    let kh = "<p>M&#227; x&#xE1;c minh c&#7911;a b&#7841;n l&agrave;: 482913</p>"; assert_eq!(ma("TikTok", kh), mot("482913")); assert!(noi("TikTok", kh));
+    assert_eq!(ma("Verify your account", "<td>Enter this code at https://www.tiktok.com/verify</td><td>482913</td><td>Thanks</td>"), mot("482913"));
+    // Thư toàn số không làm app khựng.
+    let dai: String = (100_000..200_000).map(|i| format!("{i} \n")).collect(); let luc = std::time::Instant::now(); ma("Your code", &dai); assert!(luc.elapsed().as_secs() < 5, "{:?}", luc.elapsed());
 }
