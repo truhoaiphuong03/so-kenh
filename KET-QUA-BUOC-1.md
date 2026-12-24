@@ -56,3 +56,8 @@ Một số kênh của Owner dùng mail tạm fviainboxes.com. Web này không c
 ## Tên miền riêng nhận mã · 24/12/2026
 Owner duyệt: Cloudflare Email Routing của hoaiphuong.click bật Catch-all, mọi địa chỉ @hoaiphuong.click chuyển về Gmail mà app đang canh. Trước đó Catch-all tắt, không có luật nào khác; đã thêm Gmail này vào danh sách nơi nhận (Verified). Không đụng Brevo và DNS. Muốn thôi: tắt công tắc Catch-all.
 Owner đã kết nối Gmail thật, app ghi "Đang canh". Đã thử 24/12: thư mã giả gửi từ Gmail khác tới thu1@hoaiphuong.click về Hộp thư đến, Owner xác nhận mã hiện trên app. Chưa kiểm: TikTok có nhận địa chỉ này không. Tên miền hết hạn 10/09/2027.
+
+## Tự lấy mã fviainboxes (24/12/2026, Claude, nhánh `tu-lay-ma-tam`, chưa phát hành)
+- Hồ sơ có mail `@fviainboxes.com`: bấm "Lấy mã fviainboxes", app mở trang ở cửa sổ riêng, tự điền tên, đọc thư mới trong 10 phút, hiện mã rồi tự đóng cửa sổ. Tối đa 5 phút mỗi lần bấm, không quét ngầm.
+- Thử trên trang thật với hộp thử và mã giả (Mac): `TAM 9.2s Ok([("641950", true, …)]) con-cua-so false`, lấy đúng mã mới nhất trong 3 thư. Chạy lại: `./kiem-thu/mail-tam.sh ten@fviainboxes.com 30`.
+- Giao diện bấm thử bằng sổ giả: đạt. Chưa kiểm: Windows (bước "Mail tam" trên Actions), thư TikTok thật, luồng đủ trong app đã cài.

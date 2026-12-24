@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { lenh, type BanGhi, type Loai, type TrangThai } from "./lenh";
 import { chuDoiKhoa, chuLoi, dangGoDau, Hop, nhoMay, UngCtx, type CanhMa, type LocBang, type Trang, type Ung } from "./chung";
 import { Bieu, type TenBieu } from "./bieu";
-import { nguoc, tenCua, TEN_LOAI } from "./loai";
+import { nguoc, tenCua, tenMailTam, TEN_LOAI } from "./loai";
 import { Cua } from "./man/Cua";
 import { TongQuan } from "./man/TongQuan";
 import { KetQuaTim, TrangDS } from "./man/Bang";
@@ -165,7 +165,7 @@ function TrongSo({ tt, napTT }: { tt: TrangThai; napTT: () => Promise<void> }) {
     xoa: (ids) => { if (ids.length > 1 || ids.some((i) => dungBoi(i).length)) setHoiXoa(ids); else void xoaLuon(ids); },
     canhMa,
     // Gmail đã được canh sẵn: chỉ cần mở màn Lấy mã, mã về là hiện.
-    choMa: (id) => { const b = so.get(id); di("otp"); if (b?.ket_noi && !b.gmail) setCho({ id, lan: Date.now() }); else { const l = canhMa.loi.find((x) => x.id === (b?.gmail ? id : b?.nhan_qua)); bao(l ? `Chưa nhận được mã: ${l.chu}` : "App đang canh. Bấm gửi mã đi, mã về sẽ hiện ở đây."); } },
+    choMa: (id) => { const b = so.get(id); di("otp"); if ((b?.ket_noi && !b.gmail) || tenMailTam(b?.o.dia_chi)) setCho({ id, lan: Date.now() }); else { const l = canhMa.loi.find((x) => x.id === (b?.gmail ? id : b?.nhan_qua)); bao(l ? `Chưa nhận được mã: ${l.chu}` : "App đang canh. Bấm gửi mã đi, mã về sẽ hiện ở đây."); } },
   };
   const dem = (l: Loai) => ds.filter((b) => b.loai === l && !b.xoa).length;
   const soLuong: Partial<Record<Trang, number>> = { tk: dem("tk"), mail: dem("mail"), may_ip: dem("may") + dem("ip"), otp: chuaXem || undefined };

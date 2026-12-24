@@ -1,5 +1,6 @@
 #![cfg_attr(not(any(debug_assertions, feature = "tu-thu")), windows_subsystem = "windows")]
 mod nho;
+mod tam;
 use anyhow::{anyhow, Context, Result};
 use loi::{bang_tinh, dang_nhap as dn, drive::Drive, ket::{gop_khoa, ChiaKhoa, Khoa, KhoaMoi}, kho::{dong_bo_khoa, dong_bo_voi, mo_tu_xa, Kho, TEP_KHOA}, ma2fa, so, tep, thu};
 use serde_json::{json, Value};
@@ -444,11 +445,24 @@ fn noi_hotmail<R: Runtime>(a: AppHandle<R>, m: State<May>) -> Kq<String> {
     })())
 }
 
+/// Có mã mà Owner đang ở app khác: nhấp nháy trên Dock / thanh tác vụ.
+fn nhap_nhay<R: Runtime>(a: &AppHandle<R>, co: bool) {
+    if let Some(w) = a.get_webview_window("main").filter(|w| co && !w.is_focused().unwrap_or(true)) { let _ = w.request_user_attention(Some(tauri::UserAttentionType::Critical)); }
+}
 /// Chờ mã tối đa `giay` giây. Token mới xoay vòng chỉ giữ ở máy này; token gốc đã đồng bộ để máy kia dùng.
 #[tauri::command(async)]
 fn cho_ma<R: Runtime>(a: AppHandle<R>, m: State<May>, id: String, giay: u64) -> Kq<Vec<thu::UngVien>> {
     loi((|| {
         let (mail, luot) = (id, m.luot_cho.fetch_add(1, SeqCst) + 1);
+        // Mail tạm: đọc ngay trên trang của họ. Mã không gắn giờ, vì trang chỉ ghi "2 min ago".
+        if let Some(dc) = voi_kho(&m, |k| k.doc(&mail, "dia_chi"))?.filter(|d| tam::ten(d).is_some()) {
+            let ten = |u: &thu::UngVien| format!("{mail}|{}", u.ma);
+            let ds = tam::cho(&a, &dc, Instant::now() + Duration::from_secs(giay.min(300)), || m.luot_cho.load(SeqCst) == luot, |u| m.da_dua.lock().unwrap().contains(&ten(u)))?;
+            if m.luot_cho.load(SeqCst) != luot { return Ok(vec![]); }
+            m.da_dua.lock().unwrap().extend(ds.iter().filter(|u| u.chac).map(ten));
+            nhap_nhay(&a, !ds.is_empty());
+            return Ok(ds);
+        }
         let khoa = format!("ms:{mail}");
         anyhow::ensure!(voi_kho(&m, |k| k.doc(&mail, "google_id"))?.is_none(), "Gmail được canh sẵn, mã tự hiện ở Lấy mã");
         let (id, goc, rieng) = voi_kho(&m, |k| Ok((k.doc(&mail, "client_id")?.context("thiếu mã ứng dụng")?, k.doc(&mail, "refresh_token")?.context("chưa kết nối")?, k.doc_cuc_bo(&khoa)?)))?;
@@ -466,8 +480,7 @@ fn cho_ma<R: Runtime>(a: AppHandle<R>, m: State<May>, id: String, giay: u64) -> 
             true
         })?;
         m.da_dua.lock().unwrap().extend(ds.iter().filter(|u| u.chac).map(ten));
-        // Có mã mà Owner đang ở app khác: nhấp nháy trên Dock / thanh tác vụ.
-        if let Some(w) = a.get_webview_window("main").filter(|w| !ds.is_empty() && !w.is_focused().unwrap_or(true)) { let _ = w.request_user_attention(Some(tauri::UserAttentionType::Critical)); }
+        nhap_nhay(&a, !ds.is_empty());
         Ok(ds)
     })())
 }
@@ -614,6 +627,18 @@ fn main() {
     #[cfg(feature = "tu-thu")]
     {
         let h = app.handle();
+        // Thử đọc mail tạm trên trang thật (kiem-thu/mail-tam.sh).
+        if let Ok(dc) = std::env::var("SK_THU_TAM") {
+            let h = h.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_secs(1)); let t = Instant::now();
+                let giay = std::env::var("SK_THU_GIAY").ok().and_then(|s| s.parse().ok()).unwrap_or(40);
+                let kq = tam::cho(&h, &dc, t + Duration::from_secs(giay), || true, |_| false);
+                println!("TAM {:.1}s {:?} con-cua-so {}", t.elapsed().as_secs_f32(), kq.map(|d| d.into_iter().map(|u| (u.ma, u.chac, u.tieu_de)).collect::<Vec<_>>()), { std::thread::sleep(Duration::from_secs(1)); h.get_webview_window("mail-tam").is_some() });
+                std::process::exit(0);
+            });
+            app.run(|_, _| {}); return;
+        }
         if let Some(k) = *h.state::<May>().tiep.lock().unwrap() { println!("BAN {} NHAN-KHOA {}", h.package_info().version, k == [7; 32]); std::process::exit(0); }
         // Dữ liệu phải còn nguyên qua lần nâng cấp: bản đầu ghi, bản sau đọc lại.
         if let Ok(f) = std::env::var("SK_THU_KHO") {

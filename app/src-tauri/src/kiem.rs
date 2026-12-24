@@ -163,6 +163,8 @@ fn may_chu_xem_thu() {
                 let ds = match n { 0 => vec![thu(14, "ga1@hotmail.com", "118204 is your verification code")?, thu(3, "la@hotmail.com", "Mã xác minh 905512")?], 3 => vec![thu(0, "ga2@hotmail.com", "482913 is your verification code")?], _ => vec![] };
                 Ok(json!({ "moi": voi_kho(&m, |k| so::nhan_gmail(k, &gm, &ds))?, "loi": [], "cu": [] }))
             })()).map_err(Value::from),
+            // Cửa sổ giả không mở được trang thật: mail tạm chờ 4 giây rồi có mã giả.
+            "cho_ma" => { std::thread::sleep(Duration::from_secs(4)); Ok(json!([{ "ma": "739164", "nguoi_gui": "TikTok", "tieu_de": "Verification code", "luc": time::OffsetDateTime::now_utc().replace_nanosecond(0).unwrap().format(&time::format_description::well_known::Rfc3339).unwrap(), "chac": true, "gan": true }])) }
             "chep_bi_mat" => goi(&w, if v["o"] == "ma_2fa" { "ma_2fa" } else { "bi_mat" }, v).map(|_| Value::Null),
             l => goi(&w, l, v),
         };

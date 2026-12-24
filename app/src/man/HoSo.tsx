@@ -28,7 +28,7 @@ export function HoSo({ b }: { b: BanGhi }) {
       <h1 ref={h} tabIndex={-1}>{tenCua(b)}</h1>
       {(loai === "tk" || loai === "mail") && <div className="hang">
         <select className={"tt-chon " + tinhTrang(b)} aria-label="Trạng thái" value={tinhTrang(b)} onChange={(e) => { const v = e.target.value; void lam(async () => { await lenh.luu(b.id, loai, { trang_thai: v }); await nap(); }, `Đã đổi trạng thái thành ${thuong(TRANG_THAI[v])}`); }}>{Object.entries(TRANG_THAI).map(([k, x]) => <option key={k} value={k}>{x}</option>)}</select>
-        {loai === "mail" && (laHotmail(b.o.dia_chi) || nhanMa) && <span className={"tt " + (nhanMa ? "noi" : "chua")}>{!nhanMa ? "Chưa nhận được mã" : b.ket_noi ? "Nhận được mã" : `Nhận mã qua ${tenCua(so.get(b.nhan_qua!))}`}</span>}
+        {loai === "mail" && (laHotmail(b.o.dia_chi) || nhanMa) && <span className={"tt " + (nhanMa ? "noi" : "chua")}>{!nhanMa ? "Chưa nhận được mã" : b.ket_noi || mailTam ? "Nhận được mã" : `Nhận mã qua ${tenCua(so.get(b.nhan_qua!))}`}</span>}
       </div>}
       {loai === "ip" && b.o.het_han && <p>{hetHan(b.o.het_han)}</p>}
       <div className="nut">
@@ -42,7 +42,7 @@ export function HoSo({ b }: { b: BanGhi }) {
       <section><h2>{dn.ten}</h2><dl className="o">
         {dn.o.map((k) => b.o[k] || b.co.includes(k) ? <DongO key={k} b={b} o={k} /> : dn.can.includes(k) && <Trong key={k} ten={tenO(loai, k)} />)}
         {loai === "tk" && (mail ? <><DongO b={mail} o="dia_chi" ten="Mail" />{mail.co.includes("mat_khau") ? <DongO b={mail} o="mat_khau" ten="Mật khẩu mail" /> : <Trong ten="Mật khẩu mail" />}{mail.co.includes("khoa_2fa") && <Ma2fa b={mail} ten="Mã 2FA mail" />}</> : <Trong ten="Mail" />)}
-      </dl>{nhanMa && <button className="chinh cho-ma" onClick={() => choMa(nhanMa.id)}>Chờ mã gửi về {nhanMa === b ? "mail này" : "mail"}</button>}
+      </dl>{nhanMa && <button className="chinh cho-ma" onClick={() => choMa(nhanMa.id)}>{mailTam ? "Lấy mã fviainboxes" : `Chờ mã gửi về ${nhanMa === b ? "mail này" : "mail"}`}</button>}
         {mailTam && <div className="mail-tam"><button aria-describedby="mail-tam-luu-y" onClick={() => lam(async () => { await lenh.chep(mailTam); await lenh.moLink(MAIL_TAM.trang); }, "Đã chép tên mail. Dán vào ô Email trên trang vừa mở, rồi bấm Get Email.")}><Bieu ten="ra" co={16} />Mở hộp thư {MAIL_TAM.mien}</button>
           <p id="mail-tam-luu-y" className="nhat">Mail tạm này công khai: ai biết địa chỉ cũng đọc được mã. Nên đổi sang mail của bạn.</p></div>}</section>
       <section><h2>{loai === "tk" ? "Đang nối với" : "Kênh đang dùng"}</h2>{loai === "tk" ? <NoiKenh b={b} /> : <NoiNguoc b={b} />}</section>
