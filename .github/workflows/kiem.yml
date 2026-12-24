@@ -56,7 +56,7 @@ jobs:
         shell: pwsh
         run: |
           $env:SK_THU_TAM = "skthu" + [guid]::NewGuid().ToString("N").Substring(0, 12) + "@fviainboxes.com"; $env:SK_THU_GIAY = "25"
-          $p = Start-Process ./target/debug/so-kenh.exe -PassThru -RedirectStandardOutput tam.txt -RedirectStandardError tam-loi.txt
+          $p = Start-Process ./target/release/so-kenh.exe -PassThru -RedirectStandardOutput tam.txt -RedirectStandardError tam-loi.txt
           if (-not $p.WaitForExit(60000)) { $p.Kill(); Write-Host "TREO" }
           Get-Content tam.txt, tam-loi.txt -Encoding utf8
           if (-not (Select-String -Path tam.txt -Pattern "TAM-XEM" -Quiet)) { exit 1 }
