@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { lenh, type BanGhi, type DongLichSu, type Loai } from "../lenh";
 import { dung, thuong, TrangThaiChu, useChep } from "../chung";
 import { Bieu } from "../bieu";
-import { gioVN, hetHan, laHotmail, linkKenh, ngayVN, nhanDuocMa, NHOM, noiToi, oCua, tenCua, tenO, TEN_LOAI, tienVN, tinhTrang, TRANG_THAI } from "../loai";
+import { gioVN, hetHan, laHotmail, linkKenh, MAIL_TAM, ngayVN, nhanDuocMa, NHOM, noiToi, oCua, tenCua, tenMailTam, tenO, TEN_LOAI, tienVN, tinhTrang, TRANG_THAI } from "../loai";
 import { CacThayDoi } from "./LichSu";
 
 /** Những ô cần lúc đăng nhập, luôn đứng đầu; ô chính còn thiếu thì hiện "Chưa có". */
@@ -18,6 +18,7 @@ export function HoSo({ b }: { b: BanGhi }) {
   const { so, chon, sua, xoa, lam, nap, choMa } = dung();
   const loai = b.loai as Loai, dn = DANG_NHAP[loai], link = linkKenh(b), h = useRef<HTMLHeadingElement>(null);
   const mail = loai === "tk" ? noiToi(so, b, "mail") : undefined, nhanMa = [b, mail].find((x) => x?.loai === "mail" && nhanDuocMa(so, x));
+  const mailTam = tenMailTam((loai === "tk" ? mail : loai === "mail" ? b : undefined)?.o.dia_chi);
   // Màn hẹp thì bảng bị che đi: đưa con trỏ vào hồ sơ để bàn phím không bị lạc.
   useEffect(() => { const a = document.activeElement; if (!a || a === document.body || !a.checkVisibility()) h.current?.focus(); }, []);
   const conLai = NHOM[loai].map((n) => ({ ten: n.ten, o: n.o.filter((o) => o.kieu !== "noi" && !["ten", "trang_thai", ...dn.o].includes(o.k) && b.o[o.k]) })).filter((n) => n.o.length);
@@ -41,7 +42,9 @@ export function HoSo({ b }: { b: BanGhi }) {
       <section><h2>{dn.ten}</h2><dl className="o">
         {dn.o.map((k) => b.o[k] || b.co.includes(k) ? <DongO key={k} b={b} o={k} /> : dn.can.includes(k) && <Trong key={k} ten={tenO(loai, k)} />)}
         {loai === "tk" && (mail ? <><DongO b={mail} o="dia_chi" ten="Mail" />{mail.co.includes("mat_khau") ? <DongO b={mail} o="mat_khau" ten="Mật khẩu mail" /> : <Trong ten="Mật khẩu mail" />}{mail.co.includes("khoa_2fa") && <Ma2fa b={mail} ten="Mã 2FA mail" />}</> : <Trong ten="Mail" />)}
-      </dl>{nhanMa && <button className="chinh cho-ma" onClick={() => choMa(nhanMa.id)}>Chờ mã gửi về {nhanMa === b ? "mail này" : "mail"}</button>}</section>
+      </dl>{nhanMa && <button className="chinh cho-ma" onClick={() => choMa(nhanMa.id)}>Chờ mã gửi về {nhanMa === b ? "mail này" : "mail"}</button>}
+        {mailTam && <div className="mail-tam"><button aria-describedby="mail-tam-luu-y" onClick={() => lam(async () => { await lenh.chep(mailTam); await lenh.moLink(MAIL_TAM.trang); }, "Đã chép tên mail. Dán vào ô Email trên trang vừa mở, rồi bấm Get Email.")}><Bieu ten="ra" co={16} />Mở hộp thư {MAIL_TAM.mien}</button>
+          <p id="mail-tam-luu-y" className="nhat">Mail tạm này công khai: ai biết địa chỉ cũng đọc được mã. Nên đổi sang mail của bạn.</p></div>}</section>
       <section><h2>{loai === "tk" ? "Đang nối với" : "Kênh đang dùng"}</h2>{loai === "tk" ? <NoiKenh b={b} /> : <NoiNguoc b={b} />}</section>
       {conLai.map((n) => <section key={n.ten}><h2>{n.ten}</h2><dl className="o">{n.o.map((o) => <DongO key={o.k} b={b} o={o.k} />)}</dl></section>)}
       <LichSuRieng b={b} />

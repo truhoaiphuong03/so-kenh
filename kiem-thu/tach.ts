@@ -1,6 +1,6 @@
 // Kiểm phần tự nhận danh sách: cd app && npm run thu
 import { doan, suaSdt, tach } from "../app/src/tach";
-import { boDau, doanSang, sachUser } from "../app/src/loai";
+import { boDau, doanSang, sachUser, tenMailTam } from "../app/src/loai";
 const TK = "M.C5" + "a1B2$!*".repeat(30), CID = "9e5f94bc-e8a4-4e73-b8be-63364c29d753", S = "GEZDGNBVGY3TQOJQ";
 const ca: [string, "mail" | "tk", string, string[], string[]][] = [
   ["gạch đứng + token", "mail", `a1@hotmail.com|Pa:ss-1|${TK}|${CID}\nb2@outlook.com|p,2;x|${TK}|${CID}`, ["dia_chi", "mat_khau", "", ""], ["b2@outlook.com", "p,2;x", TK, CID]],
@@ -31,4 +31,5 @@ const sang = (chu: string, tim: string) => doanSang(chu, tim).map(([a, b]) => ch
 bang("tô sáng không dấu", [sang("Gà đẻ trứng vàng", "de trung"), sang("Đặng Đình", "dinh"), sang("HN-01", "hn-01"), sang("abc", "xyz")], [["đẻ", "trứng"], ["Đình"], ["HN-01"], []]);
 bang("bỏ dấu", boDau("Đường Ấp TRỨNG"), "duong ap trung");
 bang("username từ link", ["https://www.tiktok.com/@GaCon?lang=vi", "@GaCon", " gacon/ "].map(sachUser), ["gacon", "gacon", "gacon"]);
+bang("mail tạm fviainboxes", ["ten.thu1@fviainboxes.com", "Ten@FviaInboxes.com", "a@hotmail.com", "a@fviainboxes.com.vn", "a@xfviainboxes.com", "a@b@fviainboxes.com", "", undefined].map((x) => tenMailTam(x)), ["ten.thu1", "Ten", "", "", "", "", "", ""]);
 if (hong) throw new Error(`${hong} kiểu hỏng`);

@@ -56,6 +56,10 @@ export type DungBoi = (id: string) => BanGhi[];
 /** Mã gửi về mail này app có thấy không: đọc thẳng, hoặc qua Gmail mà nó chuyển tiếp tới. */
 export const nhanDuocMa = (so: So, b: BanGhi) => { const g = so.get(b.nhan_qua ?? ""); return b.ket_noi || (!!g && !g.xoa && g.ket_noi); };
 export const laHotmail = (d = "") => /@(hotmail|outlook|live|msn)\./.test(d);
+/** Mail tạm công khai: ai gõ đúng địa chỉ cũng đọc được thư. App không tự đọc hộp này, chỉ mở trang để người dùng tự xem. */
+export const MAIL_TAM = { mien: "fviainboxes.com", trang: "https://fviainboxes.com/" };
+/** Phần trước @ của mail tạm, là chữ mà trang đó hỏi; rỗng nếu không phải mail tạm. */
+export const tenMailTam = (d = "") => { const [ten, mien, ...du] = d.trim().split("@"); return !du.length && mien?.toLowerCase() === MAIL_TAM.mien ? ten : ""; };
 export const boDau = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D").toLowerCase();
 /** Chữ để tìm: của chính hồ sơ và tên những thứ nó nối tới. */
 export function chuTim(so: So, b: BanGhi) {

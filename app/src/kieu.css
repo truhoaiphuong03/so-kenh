@@ -170,6 +170,7 @@ tbody .o-tick { cursor: default; }
 .ho-so .than { padding: 18px 20px 32px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; }
 .ho-so h2 { font-size: 15px; }
 .cho-ma { margin-top: 12px; }
+.mail-tam { margin-top: 12px; } .mail-tam p { margin: 6px 0 0; }
 .ls-rieng > summary { color: var(--nhat); font-size: 13px; }
 .ls-rieng .ngay { margin: 14px 0 0; }
 .ls-rieng .chi-tiet { grid-template-columns: 96px minmax(0, 1fr) auto; padding-left: 0; }
