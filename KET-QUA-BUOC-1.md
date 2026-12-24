@@ -64,3 +64,8 @@ Owner đã kết nối Gmail thật, app ghi "Đang canh". Đã thử 24/12: th�
 - Soát độc lập (24/12, 2 góc, có phản biện): 5 lỗi chọn nhầm mã cũ, đã sửa hết và có bài kiểm trang giả trong `kiem-thu/tach.ts`; phần an toàn không có lỗi. Thử lại trên trang thật: bỏ qua 3 mã cũ, lấy đúng mã gửi sau khi bấm (`380627`).
 - Đã phát hành 0.3.2 (24/12 13:14) từ commit `9ead77e`: Actions 51522922762 đạt 3/3, tự cập nhật Mac và Windows đạt, bản công khai khớp SHA và chữ ký.
 - CHƯA kiểm: cửa sổ fviainboxes trên Windows. Bước thử sai đường dẫn, đã sửa ở `90717bd`, nhưng GitHub ngừng chạy Actions vì thanh toán / hết hạn mức (lượt 51524198277). Chưa mở lại thì chưa dựng được bản Windows mới.
+
+## Chờ phát hành (nhánh `tu-dien-kenh`) · 24/12/2026 · tự điền kênh từ TikTok
+Gõ username (hoặc dán link, hoặc gõ @ten vào ô ID kênh): app tự điền tên, ID, gắn ảnh đại diện, người theo dõi, đang theo dõi, lượt thích. Đọc từ khung nhúng công khai `tiktok.com/embed/@ten`, không đăng nhập. Số liệu chỉ lấy lại khi bấm "Cập nhật số liệu". App tìm bản mới mỗi 5 phút và khi quay lại cửa sổ.
+Đã kiểm: `cargo test --workspace` đạt hết, tsc sạch, `npm run thu` đạt; bấm thật trong sổ giả với TikTok thật (vtv24news, khaby.lame, tiktok, một kênh không có). Soát độc lập ra 10 điểm, đã sửa hết.
+Chưa kiểm: kênh riêng tư, kênh mới ít người theo dõi, bản Windows, cửa sổ app thật.

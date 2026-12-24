@@ -1,5 +1,5 @@
 //! Sổ: kênh TikTok, mail, máy, IP và cách chúng nối với nhau. Mỗi bản ghi có mã "<loại>:<uuid>".
-use crate::{kho::Kho, ma2fa, thu::{co_noi_toi_ma, la_thu_ma, loc_ma, Thu}};
+use crate::{kenh::Kenh, kho::Kho, ma2fa, thu::{co_noi_toi_ma, la_thu_ma, loc_ma, Thu}};
 use anyhow::{bail, ensure, Context, Result};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -41,9 +41,15 @@ pub struct BanGhi {
     pub gmail: bool,
     /// Mã hồ sơ Gmail đang nhận thư chuyển tiếp của mail này.
     pub nhan_qua: Option<String>,
+    /// Số liệu và ảnh đại diện trên TikTok của kênh này.
+    pub so_lieu: Option<serde_json::Value>,
+    pub anh: Option<String>,
     pub sua_luc: u64,
 }
 
+/// Ảnh và số liệu lấy từ TikTok nằm ở bản ghi riêng "kenh_tt:<uuid của kênh>", ô `so_lieu` (JSON có `u` = username) và `anh` ("username|data:…").
+/// Không để trong hồ sơ kênh, vì bản 0.3.2 trở về trước ở máy kia sẽ đưa ô lạ vào ô tìm và Lịch sử; còn loại lạ thì chúng bỏ qua.
+const KENH_TT: &str = "kenh_tt:";
 fn loai_cua(id: &str) -> Result<(&'static str, &'static [&'static str])> {
     let l = id.split(':').next().unwrap_or("");
     LOAI.iter().find(|x| x.0 == l).copied().with_context(|| format!("loại hồ sơ lạ: {l}"))
@@ -51,10 +57,12 @@ fn loai_cua(id: &str) -> Result<(&'static str, &'static [&'static str])> {
 
 pub fn danh_sach(k: &Kho) -> Result<Vec<BanGhi>> {
     let mut ra: Vec<BanGhi> = vec![];
+    let mut tt: HashMap<String, (Option<String>, Option<String>)> = HashMap::new();
     for g in k.hien_tai()? {
+        if let Some(u) = g.ban_ghi.strip_prefix(KENH_TT) { let x = tt.entry(u.into()).or_default(); match g.o.as_str() { "so_lieu" => x.0 = g.gia_tri, "anh" => x.1 = g.gia_tri, _ => {} } continue; }
         let Ok((loai, _)) = loai_cua(&g.ban_ghi) else { continue };
         if ra.last().is_none_or(|b| b.id != g.ban_ghi) {
-            ra.push(BanGhi { id: g.ban_ghi.clone(), loai: loai.into(), o: BTreeMap::new(), co: vec![], trung: vec![], xoa: false, ket_noi: false, gmail: false, nhan_qua: None, sua_luc: 0 });
+            ra.push(BanGhi { id: g.ban_ghi.clone(), loai: loai.into(), o: BTreeMap::new(), co: vec![], trung: vec![], xoa: false, ket_noi: false, gmail: false, nhan_qua: None, so_lieu: None, anh: None, sua_luc: 0 });
         }
         let b = ra.last_mut().unwrap();
         b.sua_luc = b.sua_luc.max(g.hlc[..13].parse()?);
@@ -69,6 +77,12 @@ pub fn danh_sach(k: &Kho) -> Result<Vec<BanGhi>> {
             o if la_bi_mat(o) => b.co.push(g.o),
             _ => { b.o.insert(g.o, v); }
         }
+    }
+    for b in &mut ra {
+        // Username đã đổi thì ảnh và số liệu là của kênh khác: coi như không có.
+        let (Some(u), Some((s, a))) = (b.o.get("username"), b.id.strip_prefix("tk:").and_then(|x| tt.remove(x))) else { continue };
+        b.so_lieu = s.and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok()).filter(|s| s["u"] == u.as_str());
+        b.anh = a.and_then(|a| a.split_once('|').filter(|x| x.0 == u).map(|x| x.1.to_string()));
     }
     Ok(ra)
 }
@@ -95,18 +109,39 @@ fn gia(v: &str) -> Result<String> {
     Ok(match so.trim_start_matches('0') { "" => "0".into(), x => x.into() })
 }
 
+/// Username trong một link hay @ten.
+pub fn sach_username(v: &str) -> Option<String> {
+    let v = v.trim();
+    let u = v.trim_end_matches('/').rsplit('/').next().unwrap_or(v).split('?').next().unwrap_or(v).trim_start_matches('@').to_lowercase();
+    (!u.is_empty()).then_some(u)
+}
+/// Gắn ảnh và số liệu vừa lấy trên TikTok vào kênh. `dien` = điền luôn tên và ID nếu đang trống.
+pub fn gan_kenh(k: &mut Kho, id: &str, x: &Kenh, dien: bool, luc: u64) -> Result<()> {
+    ensure!(loai_cua(id)?.0 == "tk", "không phải kênh");
+    ensure!(k.doc(id, "xoa")?.is_none(), "kênh này vừa bị xoá");
+    ensure!(k.doc(id, "username")?.as_deref() == Some(&x.username), "username của kênh vừa đổi, hãy cập nhật lại");
+    k.tron_goi(|k| {
+        let mut o = O::new();
+        for (c, v) in [("ten", &x.ten), ("id_kenh", &x.id)] { if dien && !v.is_empty() && k.doc(id, c)?.is_none() { o.insert(c.into(), Some(v.clone())); } }
+        if !o.is_empty() { luu(k, Some(id), "tk", &o)?; }
+        let s = serde_json::json!({ "u": x.username, "fl": x.fl, "dang_fl": x.dang_fl, "tim": x.tim, "luc": luc }).to_string();
+        let tt = format!("{KENH_TT}{}", id.trim_start_matches("tk:"));
+        let anh = x.anh.as_ref().map(|a| format!("{}|{a}", x.username));
+        let mut g = vec![("so_lieu", Some(s.as_str()))];
+        // Ảnh không đổi thì không ghi thêm, để sổ khỏi phình.
+        if anh.is_some() && k.doc(&tt, "anh")? != anh { g.push(("anh", anh.as_deref())); }
+        k.ghi_nhieu(&tt, &g).map(|_| ())
+    })
+}
+
 /// Làm sạch một ô; chuỗi rỗng = xoá ô. Mật khẩu giữ nguyên từng ký tự.
 fn sach(o: &str, v: &str) -> Result<Option<String>> {
     if o == "mat_khau" { return Ok((!v.is_empty()).then(|| v.to_string())); }
     let v = v.trim();
     if v.is_empty() { return Ok(None); }
     Ok(Some(match o {
-        "username" => {
-            let u = v.trim_end_matches('/').rsplit('/').next().unwrap_or(v).split('?').next().unwrap_or(v).trim_start_matches('@').to_lowercase();
-            // “@” hay link không có tên: coi như trống, không thì nhiều kênh bị gom làm một.
-            if u.is_empty() { return Ok(None); }
-            u
-        }
+        // “@” hay link không có tên: coi như trống, không thì nhiều kênh bị gom làm một.
+        "username" => return Ok(sach_username(v)),
         "ngay_tao" | "ngay_mua" | "het_han" => ngay(v)?,
         "gia" => gia(v)?,
         "khoa_2fa" => { ma2fa::kiem(v)?; v.into() }

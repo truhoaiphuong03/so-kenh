@@ -2,6 +2,7 @@
 pub mod bang_tinh;
 pub mod dang_nhap;
 pub mod drive;
+pub mod kenh;
 pub mod ket;
 pub mod kho;
 pub mod ma2fa;

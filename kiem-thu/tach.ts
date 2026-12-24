@@ -1,6 +1,6 @@
 // Kiểm phần tự nhận danh sách: cd app && npm run thu
 import { doan, suaSdt, tach } from "../app/src/tach";
-import { boDau, doanSang, sachUser, tenMailTam } from "../app/src/loai";
+import { boDau, doanSang, sachUser, soGon, tenMailTam } from "../app/src/loai";
 import TAM from "../app/src-tauri/src/tam.js?raw";
 const TK = "M.C5" + "a1B2$!*".repeat(30), CID = "9e5f94bc-e8a4-4e73-b8be-63364c29d753", S = "GEZDGNBVGY3TQOJQ";
 const ca: [string, "mail" | "tk", string, string[], string[]][] = [
@@ -32,6 +32,7 @@ const sang = (chu: string, tim: string) => doanSang(chu, tim).map(([a, b]) => ch
 bang("tô sáng không dấu", [sang("Gà đẻ trứng vàng", "de trung"), sang("Đặng Đình", "dinh"), sang("HN-01", "hn-01"), sang("abc", "xyz")], [["đẻ", "trứng"], ["Đình"], ["HN-01"], []]);
 bang("bỏ dấu", boDau("Đường Ấp TRỨNG"), "duong ap trung");
 bang("username từ link", ["https://www.tiktok.com/@GaCon?lang=vi", "@GaCon", " gacon/ "].map(sachUser), ["gacon", "gacon", "gacon"]);
+bang("số gọn", [0, 999, 1200, 98_200_000, 2_707_658_806].map((n) => soGon(n).replace(/\u00a0/g, " ")), ["0", "999", "1,2 N", "98,2 Tr", "2,7 T"]);
 bang("mail tạm fviainboxes", ["ten.thu1@fviainboxes.com", "Ten@FviaInboxes.com", "a@hotmail.com", "a@fviainboxes.com.vn", "a@xfviainboxes.com", "a@b@fviainboxes.com", "", undefined].map((x) => tenMailTam(x)), ["ten.thu1", "Ten", "", "", "", "", "", ""]);
 // tam.js chạy trên một trang giả: danh sách thư (mới nhất đứng đầu), bấm vào thư thì nội dung hiện sau `cham` lượt.
 type ThuGia = { nguoi: string; td: string; tuoi: string; nd: string; cham?: number };

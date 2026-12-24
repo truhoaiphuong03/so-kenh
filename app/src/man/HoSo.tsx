@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { lenh, type BanGhi, type DongLichSu, type Loai } from "../lenh";
-import { dung, thuong, TrangThaiChu, useChep } from "../chung";
+import { Anh, dung, thuong, TrangThaiChu, useChep } from "../chung";
 import { Bieu } from "../bieu";
-import { gioVN, hetHan, laHotmail, linkKenh, MAIL_TAM, ngayVN, nhanDuocMa, NHOM, noiToi, oCua, tenCua, tenMailTam, tenO, TEN_LOAI, tienVN, tinhTrang, TRANG_THAI } from "../loai";
+import { gioVN, hetHan, laHotmail, linkKenh, MAIL_TAM, ngayVN, nhanDuocMa, NHOM, noiToi, oCua, soGon, tenCua, tenMailTam, tenO, TEN_LOAI, tienVN, tinhTrang, TRANG_THAI } from "../loai";
 import { CacThayDoi } from "./LichSu";
 
 /** Những ô cần lúc đăng nhập, luôn đứng đầu; ô chính còn thiếu thì hiện "Chưa có". */
@@ -25,7 +25,7 @@ export function HoSo({ b }: { b: BanGhi }) {
   return <aside className="ho-so" aria-label={`Hồ sơ ${tenCua(b)}`}>
     <header>
       <button className="vuong tran dong" aria-label="Đóng hồ sơ" title="Đóng (Esc)" onClick={() => chon(null)}><Bieu ten="dong" /></button>
-      <h1 ref={h} tabIndex={-1}>{tenCua(b)}</h1>
+      {loai === "tk" ? <div className="ten-kenh"><Anh src={b.anh} ten={tenCua(b)} co={52} /><h1 ref={h} tabIndex={-1}>{tenCua(b)}</h1></div> : <h1 ref={h} tabIndex={-1}>{tenCua(b)}</h1>}
       {(loai === "tk" || loai === "mail") && <div className="hang">
         <select className={"tt-chon " + tinhTrang(b)} aria-label="Trạng thái" value={tinhTrang(b)} onChange={(e) => { const v = e.target.value; void lam(async () => { await lenh.luu(b.id, loai, { trang_thai: v }); await nap(); }, `Đã đổi trạng thái thành ${thuong(TRANG_THAI[v])}`); }}>{Object.entries(TRANG_THAI).map(([k, x]) => <option key={k} value={k}>{x}</option>)}</select>
         {loai === "mail" && (laHotmail(b.o.dia_chi) || nhanMa) && <span className={"tt " + (nhanMa ? "noi" : "chua")}>{!nhanMa ? "Chưa nhận được mã" : b.ket_noi || mailTam ? "Nhận được mã" : `Nhận mã qua ${tenCua(so.get(b.nhan_qua!))}`}</span>}
@@ -39,6 +39,7 @@ export function HoSo({ b }: { b: BanGhi }) {
     </header>
     <div className="than">
       {b.trung.map((o) => <Trung key={o} b={b} o={o} />)}
+      {loai === "tk" && b.o.username && <SoLieuKenh b={b} />}
       <section><h2>{dn.ten}</h2><dl className="o">
         {dn.o.map((k) => b.o[k] || b.co.includes(k) ? <DongO key={k} b={b} o={k} /> : dn.can.includes(k) && <Trong key={k} ten={tenO(loai, k)} />)}
         {loai === "tk" && (mail ? <><DongO b={mail} o="dia_chi" ten="Mail" />{mail.co.includes("mat_khau") ? <DongO b={mail} o="mat_khau" ten="Mật khẩu mail" /> : <Trong ten="Mật khẩu mail" />}{mail.co.includes("khoa_2fa") && <Ma2fa b={mail} ten="Mã 2FA mail" />}</> : <Trong ten="Mail" />)}
@@ -50,6 +51,14 @@ export function HoSo({ b }: { b: BanGhi }) {
       <LichSuRieng b={b} />
     </div>
   </aside>;
+}
+/** Số liệu công khai trên TikTok; chỉ lấy lại khi bấm. */
+function SoLieuKenh({ b }: { b: BanGhi }) {
+  const { lam, nap } = dung(), [dang, setDang] = useState(false), s = b.so_lieu;
+  const lay = async () => { setDang(true); await lam(async () => { const k = await lenh.timKenh(b.o.username); await lenh.ganKenh(b.id, k, !b.o.ten && !b.o.id_kenh); await nap(); }, "Đã cập nhật số liệu kênh"); setDang(false); };
+  return <section><h2>Trên TikTok</h2>
+    {s && <dl className="so-lieu">{([["Người theo dõi", s.fl], ["Đang theo dõi", s.dang_fl], ["Lượt thích", s.tim]] as const).map(([ten, n]) => <div key={ten}><dt>{ten}</dt><dd title={n.toLocaleString("vi-VN")}>{soGon(n)}</dd></div>)}</dl>}
+    <div className="hang"><button className="nho" disabled={dang} onClick={lay}>{dang ? "Đang lấy…" : s ? "Cập nhật số liệu" : "Lấy ảnh và số liệu"}</button>{s && <span className="nhat">Lấy lúc {gioVN(s.luc)}</span>}</div></section>;
 }
 const Trong = ({ ten }: { ten: string }) => <div><dt>{ten}</dt><dd><span className="trong-o">Chưa có</span></dd></div>;
 

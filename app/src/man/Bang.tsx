@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { BanGhi, Loai } from "../lenh";
-import { dung, nhoMay, Sang, soChu, theoTen, TrangThaiChu, useChep, type LocBang } from "../chung";
+import { Anh, dung, nhoMay, Sang, soChu, theoTen, TrangThaiChu, useChep, type LocBang } from "../chung";
 import { Bieu } from "../bieu";
-import { boDau, CAC_LOAI, chuTim, conNgay, hetHan, LOC, lyDo, ngayVN, nhanDuocMa, noiToi, tenCua, TEN_LOAI, TEN_TRANG, tinhTrang, TRANG_THAI, type DungBoi, type So } from "../loai";
+import { boDau, CAC_LOAI, chuTim, conNgay, hetHan, LOC, lyDo, ngayVN, nhanDuocMa, noiToi, soGon, tenCua, TEN_LOAI, TEN_TRANG, tinhTrang, TRANG_THAI, type DungBoi, type So } from "../loai";
 
 type Canh = { so: So; dungBoi: DungBoi };
 /** `gia` = giá trị thật để sắp xếp; trống thì luôn xuống cuối. */
@@ -18,6 +18,7 @@ const COT: Record<Loai, Cot[]> = {
   tk: [
     { k: "mail", ten: "Mail", gia: (b, c) => tenNoi(b, c.so, "mail"), o: (b, c) => { const m = tenNoi(b, c.so, "mail"); return m ? <span className="cat">{m}</span> : <Thieu />; } },
     { k: "may", ten: "Máy và IP", rong: "106px", lop: "phu1", gia: (b, c) => tenNoi(b, c.so, "may") ?? tenNoi(b, c.so, "ip"), o: (b, c) => { const m = tenNoi(b, c.so, "may"), i = tenNoi(b, c.so, "ip"); return m || i ? <span className="hai-dong"><span className="cat">{m ?? <span className="nhat">Chưa có máy</span>}</span><span className="cat nhat">{i ?? "Chưa có IP"}</span></span> : <Thieu />; } },
+    { k: "fl", ten: "Theo dõi", rong: "92px", lop: "phu2", gia: (b) => b.so_lieu?.fl, o: (b) => b.so_lieu && <span className="so" title={`${b.so_lieu.fl.toLocaleString("vi-VN")} người theo dõi`}>{soGon(b.so_lieu.fl)}</span> },
     ngayMua, trangThai, chep([["username", "User"], ["mat_khau", "Mật khẩu"], ["ma_2fa", "2FA"]], "168px"),
   ],
   mail: [kenh, { k: "nhan_ma", ten: "Nhận mã", rong: "132px", lop: "phu1", gia: (b, c) => (nhanDuocMa(c.so, b) ? 0 : 1), o: (b, c) => { const co = nhanDuocMa(c.so, b); return <span className={"tt " + (co ? "noi" : "chua")}>{co ? "Có nhận" : "Chưa nhận"}</span>; } }, ngayMua, trangThai, chep([["dia_chi", "Địa chỉ"], ["mat_khau", "Mật khẩu"], ["ma_2fa", "2FA"]], "184px")],
@@ -58,7 +59,7 @@ function Bang({ loai, ds, tim = "", tu, xep, doiXep, nhieu }: { loai: Loai; ds: 
         <th scope="col" aria-sort={huong("ten")}>{tieuDe("ten", DAU[loai], true)}</th>{cot.map((x) => <th key={x.k} scope="col" className={x.lop} aria-sort={huong(x.k)}>{tieuDe(x.k, x.ten, !!x.gia)}</th>)}</tr></thead>
       <tbody onKeyDown={phim}>{hien.map((b, i) => { const ld = tu ? lyDo(so, b, tu) : ""; return <tr key={b.id} className={(b.id === chonId ? "dang-mo" : "") + (nhieu?.co.has(b.id) ? " da-chon" : "")} onClick={() => chon(b.id)}>
         {nhieu && <td className="o-tick" onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Chọn ${tenCua(b)}`} checked={nhieu.co.has(b.id)} onChange={(e) => danhDau(i, (e.nativeEvent as MouseEvent).shiftKey)} /></td>}
-        <th scope="row"><button className="chu cat" data-dong={b.id} aria-current={b.id === chonId ? "true" : undefined} title={tenCua(b)} onClick={(e) => { e.stopPropagation(); chon(b.id); }}><Sang chu={tenCua(b)} tim={tim} /></button>
+        <th scope="row" className={loai === "tk" ? "co-anh" : undefined}>{loai === "tk" && <Anh src={b.anh} ten={tenCua(b)} co={32} />}<button className="chu cat" data-dong={b.id} aria-current={b.id === chonId ? "true" : undefined} title={tenCua(b)} onClick={(e) => { e.stopPropagation(); chon(b.id); }}><Sang chu={tenCua(b)} tim={tim} /></button>
           {loai === "tk" && b.o.ten && b.o.username && <span className="nhat cat">@<Sang chu={b.o.username} tim={tim} /></span>}
           {ld && <span className="nhat cat"><Sang chu={ld} tim={tim} /></span>}
           {b.trung.length > 0 && <span className="do">Cần chọn mật khẩu đúng</span>}</th>

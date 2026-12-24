@@ -2,7 +2,7 @@
 mod nho;
 mod tam;
 use anyhow::{anyhow, Context, Result};
-use loi::{bang_tinh, dang_nhap as dn, drive::Drive, ket::{gop_khoa, ChiaKhoa, Khoa, KhoaMoi}, kho::{dong_bo_khoa, dong_bo_voi, mo_tu_xa, Kho, TEP_KHOA}, ma2fa, so, tep, thu};
+use loi::{bang_tinh, dang_nhap as dn, drive::Drive, kenh, ket::{gop_khoa, ChiaKhoa, Khoa, KhoaMoi}, kho::{dong_bo_khoa, dong_bo_voi, mo_tu_xa, Kho, TEP_KHOA}, ma2fa, so, tep, thu};
 use serde_json::{json, Value};
 use std::{collections::{BTreeMap, HashMap, HashSet}, path::PathBuf, sync::{atomic::{AtomicU64, Ordering::SeqCst}, Mutex}, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
 use tauri::{AppHandle, Manager, Runtime, State};
@@ -95,6 +95,11 @@ fn khoa_kho<R: Runtime>(a: AppHandle<R>, m: State<May>, tay: bool) {
 fn danh_sach(m: State<May>) -> Kq<Vec<so::BanGhi>> { loi(voi_kho(&m, |k| so::danh_sach(k))) }
 #[tauri::command(async)]
 fn luu(m: State<May>, id: Option<String>, loai: String, o: so::O, noi: Option<BTreeMap<String, String>>) -> Kq<String> { loi(voi_kho(&m, |k| so::luu_noi(k, id.as_deref(), &loai, &o, &noi.unwrap_or_default()))) }
+/// Tên, ảnh, số liệu công khai của một kênh. Chỉ gọi khi người dùng gõ username hoặc bấm cập nhật.
+#[tauri::command(async)]
+fn tim_kenh(username: String) -> Kq<kenh::Kenh> { loi(kenh::tim(kenh::TIKTOK, &username)) }
+#[tauri::command(async)]
+fn gan_kenh(m: State<May>, id: String, kenh: kenh::Kenh, dien: bool) -> Kq<()> { loi(voi_kho(&m, |k| so::gan_kenh(k, &id, &kenh, dien, (time::OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000) as u64))) }
 #[tauri::command(async)]
 fn luu_nhieu(m: State<May>, ids: Vec<String>, loai: String, o: so::O, noi: BTreeMap<String, String>) -> Kq<usize> { loi(voi_kho(&m, |k| so::luu_nhieu(k, &ids, &loai, &o, &noi))) }
 #[tauri::command(async)]
@@ -616,7 +621,7 @@ async fn cap_nhat<R: Runtime>(a: AppHandle<R>) -> Kq<()> {
 
 fn gan_lenh<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
     b.plugin(tauri_plugin_opener::init()).plugin(tauri_plugin_dialog::init()).manage(May::default()).invoke_handler(tauri::generate_handler![
-        trang_thai, tao_kho, mo_kho, mo_nho, dat_nho, khoa_kho, lay_tu_drive, noi_google, dong_bo, danh_sach, luu, luu_nhieu, dat_xoa, nhap, bi_mat, trung, lich_su, xem_cu, tra_lai, ma_2fa,
+        trang_thai, tao_kho, mo_kho, mo_nho, dat_nho, khoa_kho, lay_tu_drive, noi_google, dong_bo, danh_sach, tim_kenh, gan_kenh, luu, luu_nhieu, dat_xoa, nhap, bi_mat, trung, lich_su, xem_cu, tra_lai, ma_2fa,
         chep, chep_bi_mat, mo_link, ds_sao_luu, sao_luu, thu_sao_luu, khoi_phuc_sao_luu, noi_hotmail, noi_gmail, ngat_mail, quet_ma, cho_ma, dung_cho, kiem_cap_nhat, cap_nhat,
         doi_mat_khau, ma_khoi_phuc_moi, xong_ma_moi, xuat_so, chon_tep_so, mo_tep_so, gop_tep_so, xuat_excel, doc_danh_sach, dat_mau])
 }

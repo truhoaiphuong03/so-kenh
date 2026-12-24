@@ -59,7 +59,7 @@ export function CaiDat({ kiemBan }: { kiemBan: () => Promise<string> }) {
     <Muc ten="Máy này">
       <form className="canh day-o" onSubmit={(e) => { e.preventDefault(); void lam(async () => { await lenh.luu("thiet_bi:" + tt.thiet_bi, "thiet_bi", { ten }); await nap(); }, "Đã lưu tên máy"); }}>
         <Truong ten="Tên hiện trong Lịch sử">{(t) => <input {...t} value={ten} onChange={(e) => setTen(e.target.value)} />}</Truong><button disabled={!ten.trim() || ten === tenMay}>Lưu</button></form>
-      <Dong ten={`Sổ Kênh ${tt.phien_ban}`} phu={<span role="status">{ban || "App tự tìm bản mới mỗi giờ."}</span>}><button disabled={!!dang} onClick={async () => { setDang("b"); setBan(await kiemBan()); setDang(""); }}>{dang === "b" ? "Đang kiểm…" : "Kiểm bản mới"}</button></Dong>
+      <Dong ten={`Sổ Kênh ${tt.phien_ban}`} phu={<span role="status">{ban || "App tự tìm bản mới mỗi 5 phút."}</span>}><button disabled={!!dang} onClick={async () => { setDang("b"); setBan(await kiemBan()); setDang(""); }}>{dang === "b" ? "Đang kiểm…" : "Kiểm bản mới"}</button></Dong>
     </Muc>
 
     <Muc ten="Phím tắt"><dl className="phim">{[["K", "Tìm trong sổ"], ["N", "Thêm hồ sơ ở trang đang mở"], ["L", "Khoá sổ"], ["1 đến 7", "Chuyển trang"], [",", "Mở Cài đặt"]].map(([k, x]) => <div key={k}><dt><kbd>{P}{k}</kbd></dt><dd>{x}</dd></div>)}<div><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Chuyển dòng trong bảng</dd></div></dl></Muc>

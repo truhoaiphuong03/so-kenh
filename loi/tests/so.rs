@@ -277,3 +277,35 @@ fn nhap_khong_de_len_o_dang_trung() {
     let r = nhap(&mut a, "tk", &[d(&[("username", "ga1"), ("mat_khau", "CU")])]).unwrap();
     assert_eq!((r.bo_sung, r.khac.len()), (0, 1)); assert_eq!(tim(&a, &id).trung, ["mat_khau"], "vẫn chờ chọn");
 }
+
+#[test]
+fn gan_anh_va_so_lieu_tiktok() {
+    let (_t, mut k) = kho();
+    let x = |u: &str, fl: u64| loi::kenh::Kenh { username: u.into(), id: "680".into(), ten: "Gà Con".into(), fl, dang_fl: 2, tim: 3, anh: Some("data:image/jpeg;base64,AAAA".into()) };
+    let id = luu(&mut k, None, "tk", &o(&[("username", "@GaCon")])).unwrap();
+    let luc = tim(&k, &id).sua_luc;
+    gan_kenh(&mut k, &id, &x("gacon", 1200), true, 5).unwrap();
+    let b = tim(&k, &id);
+    assert_eq!((b.o["ten"].as_str(), b.o["id_kenh"].as_str(), b.so_lieu.as_ref().unwrap()["fl"].as_u64(), b.anh.as_deref()), ("Gà Con", "680", Some(1200), Some("data:image/jpeg;base64,AAAA")));
+    assert!(!b.o.contains_key("anh") && !b.o.contains_key("so_lieu"));
+    // Tên người dùng tự đặt được giữ; cập nhật số liệu không tính là sửa hồ sơ, không hiện ở Lịch sử, ảnh cũ không ghi thêm.
+    luu(&mut k, Some(&id), "tk", &o(&[("ten", "Tên của tôi")])).unwrap();
+    let (sua, dong) = (tim(&k, &id).sua_luc, k.lich_su(Some(&id), None, 200).unwrap().len());
+    assert!(sua >= luc);
+    gan_kenh(&mut k, &id, &x("gacon", 1300), true, 6).unwrap();
+    let b = tim(&k, &id);
+    assert_eq!((b.o["ten"].as_str(), b.so_lieu.unwrap()["fl"].as_u64(), b.sua_luc), ("Tên của tôi", Some(1300), sua));
+    assert_eq!(k.lich_su(Some(&id), None, 200).unwrap().len(), dong);
+    assert_eq!(k.lich_su(None, None, 500).unwrap().iter().filter(|t| t.ban_ghi.starts_with("kenh_tt:") && t.o == "anh").count(), 1);
+    assert!(lich_su(&k, None, None).unwrap().iter().all(|d| d.id == id));
+    assert!(lich_su(&k, Some(&id), None).unwrap().iter().all(|d| d.o != "anh" && d.o != "so_lieu"));
+    // Người dùng cố ý để trống tên thì không điền lại.
+    let y = luu(&mut k, None, "tk", &o(&[("username", "trong")])).unwrap(); gan_kenh(&mut k, &y, &x("trong", 1), false, 6).unwrap();
+    let b = tim(&k, &y); assert!(!b.o.contains_key("ten") && b.so_lieu.is_some());
+    // Đổi username: số liệu và ảnh của kênh cũ không còn hiện, và không gắn nhầm kênh cũ vào nữa.
+    luu(&mut k, Some(&id), "tk", &o(&[("username", "khac")])).unwrap();
+    let b = tim(&k, &id); assert!(b.so_lieu.is_none() && b.anh.is_none());
+    assert!(gan_kenh(&mut k, &id, &x("gacon", 1), true, 7).is_err());
+    dat_xoa(&mut k, &id, true).unwrap(); assert!(gan_kenh(&mut k, &id, &x("khac", 1), true, 8).is_err());
+    let m = luu(&mut k, None, "mail", &o(&[("dia_chi", "a@b.vn")])).unwrap(); assert!(gan_kenh(&mut k, &m, &x("gacon", 1), true, 9).is_err());
+}

@@ -164,6 +164,16 @@ tbody .o-tick { cursor: default; }
 .ho-so { border-left: 1px solid var(--ke); overflow: auto; min-width: 0; user-select: text; -webkit-user-select: text; }
 .ho-so header { position: relative; display: grid; gap: 10px; padding: 18px 20px 16px; background: var(--giay2); border-bottom: 1px solid var(--ke); }
 .ho-so header h1 { font-size: 21px; overflow-wrap: anywhere; color: var(--muc); padding-right: 34px; outline: 0; }
+.anh { flex: none; display: inline-grid; place-items: center; border-radius: 50%; object-fit: cover; background: var(--muc-nen); color: var(--muc); font-weight: 600; line-height: 1; }
+.ten-kenh { display: flex; align-items: center; gap: 12px; min-width: 0; }
+tbody th.co-anh { position: relative; padding-left: 52px; }
+.co-anh > .anh { position: absolute; left: 10px; top: 10px; }
+.thay-kenh { display: flex; align-items: center; gap: 8px; }
+.thay-kenh b { color: var(--chu); }
+dl.so-lieu { display: flex; flex-wrap: wrap; gap: 4px 22px; margin: 6px 0 10px; }
+dl.so-lieu > div { display: flex; flex-direction: column-reverse; }
+dl.so-lieu dt { color: var(--nhat); font-size: 13px; }
+dl.so-lieu dd { font-size: 19px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .ho-so .dong { position: absolute; right: 12px; top: 14px; }
 .ho-so .nut { display: flex; flex-wrap: wrap; gap: 6px; }
 .tt-chon { width: auto !important; min-height: 28px !important; padding: 0 6px !important; font-size: 13px; font-weight: 500; }

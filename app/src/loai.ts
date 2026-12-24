@@ -68,6 +68,8 @@ export function chuTim(so: So, b: BanGhi) {
   return { ten: boDau(tenCua(b) + "\n" + (b.o.username ?? "")), rieng: boDau([...rieng(b), (b.o.sdt ?? "").replace(/\D/g, "")].join("\n")), lan: boDau(lan.flatMap((x) => [x.o.ten, x.o.dia_chi, x.o.ma_may]).filter(Boolean).join("\n")) };
 }
 
+/** 98200000 → "98,2 Tr", 1200 → "1,2 N". */
+export const soGon = (n: number) => n.toLocaleString("vi-VN", { notation: "compact", maximumFractionDigits: 1 });
 export const ngayVN = (s?: string) => s?.split("-").reverse().join("/") ?? "";
 export const tienVN = (s?: string) => (s ? Number(s).toLocaleString("vi-VN") + " đ" : "");
 export const gioVN = (ms: number) => new Date(ms).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit", year: "numeric" });

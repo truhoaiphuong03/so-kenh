@@ -1,6 +1,9 @@
 // Mọi lệnh gọi xuống lõi Rust nằm ở đây.
 export type Loai = "tk" | "mail" | "may" | "ip";
-export type BanGhi = { id: string; loai: Loai | "cai_dat" | "thiet_bi"; o: Record<string, string>; co: string[]; trung: string[]; xoa: boolean; ket_noi: boolean; gmail: boolean; nhan_qua: string | null; sua_luc: number };
+export type BanGhi = { id: string; loai: Loai | "cai_dat" | "thiet_bi"; o: Record<string, string>; co: string[]; trung: string[]; xoa: boolean; ket_noi: boolean; gmail: boolean; nhan_qua: string | null; so_lieu: SoLieu | null; anh: string | null; sua_luc: number };
+/** Số liệu công khai trên TikTok: người theo dõi, đang theo dõi, lượt thích; `luc` = lúc lấy. */
+export type SoLieu = { u: string; fl: number; dang_fl: number; tim: number; luc: number };
+export type Kenh = { username: string; id: string; ten: string; fl: number; dang_fl: number; tim: number; anh: string | null };
 export type TrangThai = { phien_ban: string; co_kho: boolean; dang_mo: boolean; google: boolean; thiet_bi: string | null; nho: boolean; tu_mo: boolean; he: string };
 export type DongLichSu = { hlc: string; id: string; o: string; gia_tri: string | null; bi_mat: boolean; may: string; luc: number };
 export type UngVien = { ma: string; nguoi_gui: string; tieu_de: string; luc: string; chac: boolean };
@@ -65,6 +68,8 @@ export const lenh = {
   ngatMail: (id: string) => goi<void>("ngat_mail", { id }),
   /** `cu` là null khi một lượt quét khác còn đang chạy. */
   quetMa: (dau: boolean) => goi<{ moi: MaMoi[]; loi: { id: string; chu: string }[]; cu: MaMoi[] | null }>("quet_ma", { dau }),
+  timKenh: (username: string) => goi<Kenh>("tim_kenh", { username }),
+  ganKenh: (id: string, kenh: Kenh, dien: boolean) => goi<null>("gan_kenh", { id, kenh, dien }),
   choMa: (id: string, khac: boolean) => goi<UngVien[]>("cho_ma", { id, giay: 300, khac }),
   dungCho: () => goi<void>("dung_cho"),
   kiemCapNhat: () => goi<{ ban: string; noi_dung: string | null } | null>("kiem_cap_nhat"),

@@ -16,7 +16,8 @@ export type Ung = {
   /** Xoá có Hoàn tác; hỏi lại khi còn kênh đang dùng. */
   xoa: (ids: string[]) => void;
   di: (t: Trang, loc?: LocBang) => void; choMa: (id: string) => void;
-  bao: (chu: string, viec?: { ten: string; lam: () => void }) => void;
+  /** `nhe` = tin phụ, không được đè lên thông báo đang có nút. */
+  bao: (chu: string, viec?: { ten: string; lam: () => void }, nhe?: boolean) => void;
   /** Chạy một việc; lỗi thì báo ở dưới màn hình. Trả về true nếu xong. */
   lam: (f: () => Promise<unknown>, xong?: string) => Promise<boolean>;
   dongBo: { luc: number | null; loi: string | null; dang: boolean; lech: number }; dongBoNgay: () => Promise<void>;
@@ -59,6 +60,9 @@ export type Mau = "may" | "sang" | "toi";
 export function apMau(m: Mau) { document.documentElement.dataset.mau = m; void lenh.datMau(m).catch(() => {}); }
 
 type ThuocTinh = { id: string; "aria-describedby"?: string; "aria-invalid"?: true };
+/** Ảnh đại diện của kênh; chưa có thì hiện chữ đầu của tên. Chỉ để trang trí, tên luôn đứng cạnh. */
+export const Anh = ({ src, ten, co }: { src?: string | null; ten: string; co: number }) => src ? <img className="anh" src={src} alt="" width={co} height={co} />
+  : <span className="anh" aria-hidden="true" style={{ width: co, height: co, fontSize: co * 0.45 }}>{([...ten.replace(/^@/, "").trim()][0] ?? "").toUpperCase()}</span>;
 export function Truong({ ten, goiY, loi, rong, children }: { ten: string; goiY?: ReactNode; loi?: string; rong?: boolean; children: (t: ThuocTinh) => ReactNode }) {
   const id = useId(), phu = goiY || loi;
   return <div className={"truong" + (rong ? " rong-ca" : "")}>

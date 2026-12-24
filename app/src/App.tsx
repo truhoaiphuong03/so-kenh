@@ -48,7 +48,7 @@ function TrongSo({ tt, napTT }: { tt: TrangThai; napTT: () => Promise<void> }) {
   const [canhMa, setCanhMa] = useState<CanhMa>({ ds: [], loi: [] }), [chuaXem, setChuaXem] = useState(0);
   const oTim = useRef<HTMLInputElement>(null), dangDB = useRef(false);
 
-  const bao = useCallback<Ung["bao"]>((chu, viec) => setThongBao({ chu, viec }), []);
+  const bao = useCallback<Ung["bao"]>((chu, viec, nhe) => setThongBao((c) => (nhe && c?.viec ? c : { chu, viec })), []);
   // Không có gì đổi thì giữ nguyên dữ liệu cũ, để các màn khỏi vẽ và tải lại mỗi 30 giây.
   const nap = useCallback(async () => { try { const x = await lenh.danhSach(), j = JSON.stringify(x); if (j !== jsonCu.current) { jsonCu.current = j; setDs(x); } } catch (e) { bao(chuLoi(e)); void napTT(); } }, [bao, napTT]);
   const lam = useCallback<Ung["lam"]>(async (f, xong) => { try { await f(); if (xong) bao(xong); return true; } catch (e) { bao(chuLoi(e)); return false; } }, [bao]);
@@ -63,17 +63,19 @@ function TrongSo({ tt, napTT }: { tt: TrangThai; napTT: () => Promise<void> }) {
   }, [nap, bao]);
   useEffect(() => { if (!tt.google) return; void dongBoNgay(); const t = setInterval(dongBoNgay, 30_000); return () => clearInterval(t); }, [tt.google, dongBoNgay]);
 
-  // Tìm bản mới lúc mở và mỗi giờ; tự kiểm thì lỗi mạng im lặng.
+  // Tìm bản mới lúc mở, mỗi 5 phút, và khi quay lại cửa sổ app (cách lần trước hơn 1 phút); tự kiểm thì lỗi mạng im lặng.
   // Có bản mới thì tự mở bảng cập nhật, mỗi bản một lần; đang dở hộp khác thì chỉ hiện nút vàng.
   const daHien = useRef("");
+  const lanKiem = useRef(0);
   const kiemBan = useCallback(async (tay = false) => {
+    lanKiem.current = Date.now();
     try {
       const b = await lenh.kiemCapNhat(); setBanMoi(b);
       if (b && (tay || (daHien.current !== b.ban && !coHop()))) { daHien.current = b.ban; setHopBan(true); }
       return b ? `Có bản mới ${b.ban}.` : "Đang dùng bản mới nhất.";
     } catch { return "Chưa kiểm được bản mới. Hãy xem lại mạng rồi thử lại."; }
   }, []);
-  useEffect(() => { void kiemBan(); const t = setInterval(() => void kiemBan(), 3600_000); return () => clearInterval(t); }, [kiemBan]);
+  useEffect(() => { void kiemBan(); const t = setInterval(() => void kiemBan(), 300_000), ve = () => { if (Date.now() - lanKiem.current > 60_000) void kiemBan(); }; addEventListener("focus", ve); return () => { clearInterval(t); removeEventListener("focus", ve); }; }, [kiemBan]);
 
   const khoa = useCallback(async (tay: boolean) => { try { await lenh.khoaKho(tay); } finally { await napTT(); } }, [napTT]);
   useEffect(() => {
