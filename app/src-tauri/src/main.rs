@@ -11,7 +11,7 @@ use tauri_plugin_updater::UpdaterExt;
 
 #[derive(Default)]
 struct May {
-    kho: Mutex<Option<Kho>>, google: Mutex<Option<Google>>, dang_dong_bo: Mutex<()>, da_dua: Mutex<HashSet<String>>, luot_cho: AtomicU64, luot_chep: AtomicU64,
+    kho: Mutex<Option<Kho>>, google: Mutex<Option<Google>>, dang_dong_bo: Mutex<()>, da_dua: Mutex<HashSet<String>>, da_tam: Mutex<std::collections::HashMap<String, tam::DaDua>>, luot_cho: AtomicU64, luot_chep: AtomicU64,
     gmail: Mutex<HashMap<String, PhienGmail>>, gmail_hong: Mutex<HashMap<String, (Instant, String, String)>>, dang_quet: Mutex<()>, phien: AtomicU64,
     /// Mã đã đưa ra từ lúc mở sổ, để giao diện nạp lại (F5) thì vẫn còn. Khoá sổ là quên.
     ma_gan: Mutex<Vec<so::MaMoi>>,
@@ -88,7 +88,7 @@ fn khoa_kho<R: Runtime>(a: AppHandle<R>, m: State<May>, tay: bool) {
     // Tự tay khoá thì lần sau phải nhập mật khẩu chính, kể cả khi mở lại app.
     if let Ok(d) = thu_muc(&a) { if tay && nho::che_do(&d).is_some() && nho::dat_che_do(&d, false).is_err() { let _ = std::fs::remove_file(d.join(nho::TEP)); } }
     m.luot_cho.fetch_add(1, SeqCst); m.phien.fetch_add(1, SeqCst);
-    *m.kho.lock().unwrap() = None; *m.google.lock().unwrap() = None; m.da_dua.lock().unwrap().clear(); m.gmail.lock().unwrap().clear(); m.gmail_hong.lock().unwrap().clear(); m.ma_gan.lock().unwrap().clear();
+    *m.kho.lock().unwrap() = None; *m.google.lock().unwrap() = None; m.da_dua.lock().unwrap().clear(); m.da_tam.lock().unwrap().clear(); m.gmail.lock().unwrap().clear(); m.gmail_hong.lock().unwrap().clear(); m.ma_gan.lock().unwrap().clear();
 }
 
 #[tauri::command(async)]
@@ -451,15 +451,19 @@ fn nhap_nhay<R: Runtime>(a: &AppHandle<R>, co: bool) {
 }
 /// Chờ mã tối đa `giay` giây. Token mới xoay vòng chỉ giữ ở máy này; token gốc đã đồng bộ để máy kia dùng.
 #[tauri::command(async)]
-fn cho_ma<R: Runtime>(a: AppHandle<R>, m: State<May>, id: String, giay: u64) -> Kq<Vec<thu::UngVien>> {
+fn cho_ma<R: Runtime>(a: AppHandle<R>, m: State<May>, id: String, giay: u64, khac: bool) -> Kq<Vec<thu::UngVien>> {
     loi((|| {
         let (mail, luot) = (id, m.luot_cho.fetch_add(1, SeqCst) + 1);
-        // Mail tạm: đọc ngay trên trang của họ. Mã không gắn giờ, vì trang chỉ ghi "2 min ago".
+        // Mail tạm: đọc ngay trên trang của họ.
         if let Some(dc) = voi_kho(&m, |k| k.doc(&mail, "dia_chi"))?.filter(|d| tam::ten(d).is_some()) {
-            let ten = |u: &thu::UngVien| format!("{mail}|{}", u.ma);
-            let ds = tam::cho(&a, &dc, Instant::now() + Duration::from_secs(giay.min(300)), || m.luot_cho.load(SeqCst) == luot, |u| m.da_dua.lock().unwrap().contains(&ten(u)))?;
+            // Bấm từ hồ sơ là lượt mới: mã còn trong hộp vẫn hiện lại. "Chờ mã khác" thì bỏ mã đã đưa và mã cũ hơn.
+            let da = { let mut g = m.da_tam.lock().unwrap(); if !khac { g.remove(&mail); } g.get(&mail).cloned() };
+            let ds = tam::cho(&a, &dc, Instant::now() + Duration::from_secs(giay.min(300)), || m.luot_cho.load(SeqCst) == luot, da.as_ref())?;
             if m.luot_cho.load(SeqCst) != luot { return Ok(vec![]); }
-            m.da_dua.lock().unwrap().extend(ds.iter().filter(|u| u.chac).map(ten));
+            if ds.iter().any(|u| u.chac) {
+                let mut ma = da.map(|d| d.ma).unwrap_or_default(); ma.extend(ds.iter().map(|u| u.ma.clone()));
+                m.da_tam.lock().unwrap().insert(mail, tam::DaDua { ma, luc: time::OffsetDateTime::now_utc() });
+            }
             nhap_nhay(&a, !ds.is_empty());
             return Ok(ds);
         }
@@ -633,7 +637,7 @@ fn main() {
             std::thread::spawn(move || {
                 std::thread::sleep(Duration::from_secs(1)); let t = Instant::now();
                 let giay = std::env::var("SK_THU_GIAY").ok().and_then(|s| s.parse().ok()).unwrap_or(40);
-                let kq = tam::cho(&h, &dc, t + Duration::from_secs(giay), || true, |_| false);
+                let kq = tam::cho(&h, &dc, t + Duration::from_secs(giay), || true, None);
                 println!("TAM {:.1}s {:?} con-cua-so {}", t.elapsed().as_secs_f32(), kq.map(|d| d.into_iter().map(|u| (u.ma, u.chac, u.tieu_de)).collect::<Vec<_>>()), { std::thread::sleep(Duration::from_secs(1)); h.get_webview_window("mail-tam").is_some() });
                 std::process::exit(0);
             });

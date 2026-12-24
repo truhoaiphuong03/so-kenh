@@ -1,6 +1,7 @@
 // Kiểm phần tự nhận danh sách: cd app && npm run thu
 import { doan, suaSdt, tach } from "../app/src/tach";
 import { boDau, doanSang, sachUser, tenMailTam } from "../app/src/loai";
+import TAM from "../app/src-tauri/src/tam.js?raw";
 const TK = "M.C5" + "a1B2$!*".repeat(30), CID = "9e5f94bc-e8a4-4e73-b8be-63364c29d753", S = "GEZDGNBVGY3TQOJQ";
 const ca: [string, "mail" | "tk", string, string[], string[]][] = [
   ["gạch đứng + token", "mail", `a1@hotmail.com|Pa:ss-1|${TK}|${CID}\nb2@outlook.com|p,2;x|${TK}|${CID}`, ["dia_chi", "mat_khau", "", ""], ["b2@outlook.com", "p,2;x", TK, CID]],
@@ -32,4 +33,22 @@ bang("tô sáng không dấu", [sang("Gà đẻ trứng vàng", "de trung"), san
 bang("bỏ dấu", boDau("Đường Ấp TRỨNG"), "duong ap trung");
 bang("username từ link", ["https://www.tiktok.com/@GaCon?lang=vi", "@GaCon", " gacon/ "].map(sachUser), ["gacon", "gacon", "gacon"]);
 bang("mail tạm fviainboxes", ["ten.thu1@fviainboxes.com", "Ten@FviaInboxes.com", "a@hotmail.com", "a@fviainboxes.com.vn", "a@xfviainboxes.com", "a@b@fviainboxes.com", "", undefined].map((x) => tenMailTam(x)), ["ten.thu1", "Ten", "", "", "", "", "", ""]);
+// tam.js chạy trên một trang giả: danh sách thư (mới nhất đứng đầu), bấm vào thư thì nội dung hiện sau `cham` lượt.
+type ThuGia = { nguoi: string; td: string; tuoi: string; nd: string; cham?: number };
+function trangGia(ds: ThuGia[]) {
+  const t = { ds, hien: null as string | null, cho: null as { nd: string; con: number } | null, bam: 0 }, win = {};
+  const chu = (x: string) => ({ children: [], textContent: x });
+  const li = (x: ThuGia) => ({ querySelectorAll: () => [chu(""), chu(x.nguoi), chu(x.tuoi)], querySelector: () => chu(x.td), click: () => { t.bam++; t.cho = { nd: x.nd, con: x.cham ?? 0 }; } });
+  const doc = { querySelector: () => ({ dispatchEvent: () => true }), querySelectorAll: (q: string) => q.startsWith("button") ? [{ textContent: "Get Email", click: () => {} }] : q.endsWith("li") ? t.ds.map(li) : t.hien === null ? [] : [{ getAttribute: () => t.hien }] };
+  class O { set value(_: string) {} }
+  const f = new Function("location", "window", "document", "HTMLInputElement", "Event", "setTimeout", "ma", "return eval(ma)");
+  const luot = () => { if (t.cho && t.cho.con-- <= 0) { t.hien = t.cho.nd; t.cho = null; } return JSON.parse(f({ hostname: "fviainboxes.com" }, win, doc, O, Event, () => 0, TAM.replace("__TEN__", '"a"'))).thu?.map((x: { noi_dung: string }) => x.noi_dung); };
+  luot(); return { t, luot, den: (n: number) => { let r; while (n--) r = luot(); return r; } };
+}
+const T = (nd: string, tuoi = "just now", cham = 0): ThuGia => ({ nguoi: "TikTok", td: "Verification code", tuoi, nd, cham });
+{ const g = trangGia([T("moi"), T("cu", "2m ago")]); bang("mail tạm: chưa đọc thư mới thì chưa đưa thư cũ", [g.luot(), g.luot(), g.luot()], [[""], ["moi", ""], ["moi", "cu"]]); }
+{ const g = trangGia([T("cu")]); g.den(3); g.t.ds = [T("moi", "just now", 6), T("cu", "1m ago")]; bang("mail tạm: thư tải chậm không mang nội dung thư trước", [g.den(6), g.den(3)], [[""], ["moi", "cu"]]); }
+{ const n = Array.from({ length: 30 }, (_, i) => T("c" + i, "4m ago")), g = trangGia(n); g.den(9); g.t.ds = [T("moi"), ...n]; bang("mail tạm: hộp trên 30 thư vẫn thấy thư mới", [g.den(3)?.[0], g.t.ds.length], ["moi", 31]); }
+{ const g = trangGia([T("b", "2m ago"), T("a", "3m ago")]); g.den(5); g.t.ds = [T("moi"), T("b", "2m ago")]; bang("mail tạm: thư mới thế chỗ thư vừa mất", g.den(4)?.[0], "moi"); }
+{ const g = trangGia([T("x")]); g.den(3); g.t.ds = [T("x"), T("x", "1m ago")]; bang("mail tạm: hai thư giống hệt vẫn đọc được", g.den(15), ["x", "x"]); }
 if (hong) throw new Error(`${hong} kiểu hỏng`);
