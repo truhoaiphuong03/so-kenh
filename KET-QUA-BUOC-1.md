@@ -48,3 +48,7 @@ App xem Gmail mỗi 5 giây khi sổ đang mở, tự hiện mã kèm tên mail 
 Owner duyệt 24/12: đã bật Gmail API ở dự án So Kenh (Enabled), đã sửa trang quyền riêng tư (6304375), đã phát hành.
 Đã kiểm: lõi 37/37, app 1/1, tách danh sách 19/19, tự cập nhật Mac đạt, Windows đạt 3/3 ở lượt 51474651820, giao diện bấm thử với Gmail giả. Soát chéo ba lượt ra 14, 9 và 7 phát hiện, đã sửa trừ mã có lẫn chữ cái (A7K2QX) chưa nhận; phần sửa sau lượt ba chỉ qua bài kiểm.
 Chưa kiểm: Gmail thật, thư chuyển tiếp thật của Outlook trong app, cửa sổ bị thu nhỏ lâu trên Windows (WebView2 có thể làm chậm lượt quét), đồng bộ hai chiều.
+
+## Bản 0.3.1 · 24/12/2026 · nút mở hộp thư fviainboxes
+Một số kênh của Owner dùng mail tạm fviainboxes.com. Web này không có API chính thức, điều khoản cấm dịch ngược, và hộp thư công khai (ai biết địa chỉ cũng đọc được), nên app không tự đọc. Hồ sơ có nút chép tên mail và mở trang, kèm lời nhắc nên đổi sang mail riêng.
+Đã kiểm: lõi 37/37, app 1/1, giao diện 20/20, tự cập nhật Mac đạt, Windows đạt 3/3 ở lượt 51513440658, bộ cài công khai khớp tệp đã ký. Chưa kiểm: bấm nút trong app thật, dán tên vào trang thật.
