@@ -41,7 +41,7 @@ function TrongSo({ tt, napTT }: { tt: TrangThai; napTT: () => Promise<void> }) {
   const [noi, setNoi] = useState<{ trang: Trang; loc: LocBang; lan: number }>({ trang: "tong_quan", loc: {}, lan: 0 }), { trang } = noi;
   const [chonId, setChonId] = useState<string | null>(null), [tim, setTim] = useState(""), [ganDay, setGanDay] = useState<string[]>(() => nhoMay.doc("gan_day", []));
   const [mau, setMau] = useState<{ loai: Loai; id?: string } | null>(null), [nhapLoai, setNhap] = useState<Loai | null>(null), [nhieu, setNhieu] = useState<string[] | null>(null), [hoiXoa, setHoiXoa] = useState<string[] | null>(null);
-  const [cho, setCho] = useState<{ id: string; lan: number } | null>(null);
+  const [cho, setCho] = useState<{ id: string; lan: number; kp?: boolean } | null>(null);
   const [thongBao, setThongBao] = useState<TB | null>(null);
   const [dongBo, setDB] = useState<Ung["dongBo"]>({ luc: null, loi: null, dang: false, lech: 0 });
   const [banMoi, setBanMoi] = useState<Ban | null>(null), [hopBan, setHopBan] = useState(false);
@@ -167,7 +167,7 @@ function TrongSo({ tt, napTT }: { tt: TrangThai; napTT: () => Promise<void> }) {
     xoa: (ids) => { if (ids.length > 1 || ids.some((i) => dungBoi(i).length)) setHoiXoa(ids); else void xoaLuon(ids); },
     canhMa,
     // Gmail đã được canh sẵn: chỉ cần mở màn Lấy mã, mã về là hiện.
-    choMa: (id) => { const b = so.get(id); di("otp"); if ((b?.ket_noi && !b.gmail) || tenMailTam(b?.o.dia_chi)) setCho({ id, lan: Date.now() }); else { const l = canhMa.loi.find((x) => x.id === (b?.gmail ? id : b?.nhan_qua)); bao(l ? `Chưa nhận được mã: ${l.chu}` : "App đang canh. Bấm gửi mã đi, mã về sẽ hiện ở đây."); } },
+    choMa: (id, kp) => { const b = so.get(id); di("otp"); if (kp || (b?.ket_noi && !b.gmail) || tenMailTam(b?.o.dia_chi)) setCho({ id, lan: Date.now(), kp }); else { const l = canhMa.loi.find((x) => x.id === (b?.gmail ? id : b?.nhan_qua)); bao(l ? `Chưa nhận được mã: ${l.chu}` : "App đang canh. Bấm gửi mã đi, mã về sẽ hiện ở đây."); } },
   };
   const dem = (l: Loai) => ds.filter((b) => b.loai === l && !b.xoa).length;
   const soLuong: Partial<Record<Trang, number>> = { tk: dem("tk"), mail: dem("mail"), may_ip: dem("may") + dem("ip"), otp: chuaXem || undefined };

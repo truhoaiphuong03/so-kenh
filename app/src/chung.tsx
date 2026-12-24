@@ -15,7 +15,7 @@ export type Ung = {
   sua: (loai: Loai, id?: string) => void; suaNhieu: (ids: string[]) => void; nhap: (l?: Loai) => void;
   /** Xoá có Hoàn tác; hỏi lại khi còn kênh đang dùng. */
   xoa: (ids: string[]) => void;
-  di: (t: Trang, loc?: LocBang) => void; choMa: (id: string) => void;
+  di: (t: Trang, loc?: LocBang) => void; choMa: (id: string, kp?: boolean) => void;
   /** `nhe` = tin phụ, không được đè lên thông báo đang có nút. */
   bao: (chu: string, viec?: { ten: string; lam: () => void }, nhe?: boolean) => void;
   /** Chạy một việc; lỗi thì báo ở dưới màn hình. Trả về true nếu xong. */

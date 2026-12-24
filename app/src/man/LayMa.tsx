@@ -4,8 +4,8 @@ import { chuLoi, dung, theoTen } from "../chung";
 import { boDau, conDung, laHotmail, nhanDuocMa, tenCua, tenMailTam } from "../loai";
 import { Ma2fa } from "./HoSo";
 
-type Cho = { id: string; tu: number; xong?: UngVien[]; loi?: string };
-export function LayMa({ batDau, hien }: { batDau: { id: string; lan: number } | null; hien: boolean }) {
+type Cho = { id: string; kp?: boolean; tu: number; xong?: UngVien[]; loi?: string };
+export function LayMa({ batDau, hien }: { batDau: { id: string; lan: number; kp?: boolean } | null; hien: boolean }) {
   const { so, dungBoi, lam, di, nap, bao, tt, canhMa } = dung();
   // Luôn chạy cả khi đang xem trang khác, để việc chờ mã không bị huỷ giữa chừng.
   const dangHien = useRef(hien); dangHien.current = hien;
@@ -17,12 +17,12 @@ export function LayMa({ batDau, hien }: { batDau: { id: string; lan: number } | 
   const coApp = !!so.get("cai_dat:chung")?.o.ms_client_id;
   const khop = (chu: string, tim: string) => boDau(tim).split(/\s+/).every((t) => boDau(chu).includes(t));
   const kenhCua = (id: string) => dungBoi(id).map(tenCua).join(", ");
-  async function batCho(id: string, khac = false) {
-    const l = ++luot.current; setGiay(300); setCho({ id, tu: Date.now() });
-    try { const x = await lenh.choMa(id, khac); if (l === luot.current) { setCho((c) => c && { ...c, xong: x }); nhac(x.length ? `Đã có mã cho ${tenCua(so.get(id))}` : `Hết giờ, chưa thấy mã cho ${tenCua(so.get(id))}`); } } catch (e) { if (l === luot.current) { setCho((c) => c && { ...c, loi: chuLoi(e) }); nhac("Chưa lấy được mã. " + chuLoi(e)); } }
+  async function batCho(id: string, khac = false, kp = false) {
+    const l = ++luot.current; setGiay(300); setCho({ id, kp, tu: Date.now() });
+    try { const x = await lenh.choMa(id, khac, kp); if (l === luot.current) { setCho((c) => c && { ...c, xong: x }); nhac(x.length ? `Đã có mã cho ${tenCua(so.get(id))}` : `Hết giờ, chưa thấy mã cho ${tenCua(so.get(id))}`); } } catch (e) { if (l === luot.current) { setCho((c) => c && { ...c, loi: chuLoi(e) }); nhac("Chưa lấy được mã. " + chuLoi(e)); } }
   }
   const thoi = () => { luot.current++; setCho(null); void lenh.dungCho(); };
-  useEffect(() => { if (batDau) void batCho(batDau.id); }, [batDau]);
+  useEffect(() => { if (batDau) void batCho(batDau.id, false, batDau.kp); }, [batDau]);
   useEffect(() => () => { luot.current++; void lenh.dungCho().catch(() => {}); }, []);
   const dangCho = !!cho && !cho.xong && !cho.loi;
   useEffect(() => { if (!dangCho || !cho) return; const f = () => setGiay(Math.max(0, 300 - Math.floor((Date.now() - cho.tu) / 1000))); const t = setInterval(f, 1000); return () => clearInterval(t); }, [dangCho, cho]);
@@ -35,7 +35,7 @@ export function LayMa({ batDau, hien }: { batDau: { id: string; lan: number } | 
   const cuaAi = (m: MaMoi) => { const b = m.mail ? so.get(m.mail) : undefined; return { mail: b ? tenCua(b) : m.dia_chi, kenh: b ? kenhCua(b.id) : "Mail này chưa có trong sổ" }; };
   const gio = (m: MaMoi) => new Date(m.luc).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
   const hotmail = ds.filter((b) => b.loai === "mail" && conDung(b) && laHotmail(b.o.dia_chi)), chuaNhan = hotmail.filter((b) => !nhanDuocMa(so, b)).length;
-  const choTam = !!cho && !!tenMailTam(so.get(cho.id)?.o.dia_chi);
+  const choTam = !!cho && (!!cho.kp || !!tenMailTam(so.get(cho.id)?.o.dia_chi));
   const chep = (m: string) => void lam(() => lenh.chep(m, true), "Đã chép mã, tự xoá sau 30 giây");
   const chac = cho?.xong?.[0]?.chac ? cho.xong[0] : null;
   const oLoc = (v: string, dat: (s: string) => void, ten: string) => <input type="search" className="o-loc" aria-label={ten} placeholder={ten} value={v} onChange={(e) => dat(e.target.value)} autoComplete="off" spellCheck={false} />;
@@ -57,12 +57,12 @@ export function LayMa({ batDau, hien }: { batDau: { id: string; lan: number } | 
     {co2fa.length ? <dl className="o">{co2fa.filter((b) => khop(tenCua(b) + " " + (b.o.username ?? ""), loc2)).map((b) => <Ma2fa key={b.id} b={b} ten={tenCua(b)} />)}</dl> : <p className="nhat">Chưa hồ sơ nào có khoá 2FA. Mở Sửa ở kênh hoặc mail rồi dán khoá vào ô Khoá 2FA.</p>}</section>;
   return <div className="hep-cot"><h1 className="dau">Lấy mã</h1>
     {cho && <div className="ma-to" role="status">
-      <span>{tenCua(so.get(cho.id))}</span>
-      {dangCho && <><h2>Đang chờ mã</h2><p>Bấm gửi mã trên TikTok đi. {choTam ? "App đang mở trang fviainboxes ở một cửa sổ khác và tự điền tên mail. Cứ để cửa sổ đó mở, có mã là nó tự đóng. Còn" : "App xem cả Hộp thư đến và Thư rác, còn"} <span className="so" aria-hidden="true">{Math.floor(giay / 60)}:{String(giay % 60).padStart(2, "0")}</span>.</p><button onClick={thoi}>Dừng</button></>}
-      {cho.loi && <><h2 className="do">Chưa lấy được mã</h2><p>{cho.loi}</p><div className="hang"><button onClick={() => batCho(cho.id, true)}>Thử lại</button>{coApp && !choTam && <button onClick={ket} disabled={dangNoi}>Kết nối lại mail</button>}<button onClick={thoi}>Đóng</button></div></>}
-      {cho.xong && !cho.xong.length && <><h2>Hết giờ, chưa thấy mã</h2><p>Kiểm lại TikTok có gửi đúng về mail này không.</p><div className="hang"><button onClick={() => batCho(cho.id, true)}>Chờ tiếp</button><button onClick={thoi}>Đóng</button></div></>}
-      {chac && <><strong>{chac.ma}</strong><p className="nhat">{chac.nguoi_gui}, lúc {new Date(chac.luc).toLocaleTimeString("vi-VN")}</p><div className="hang"><button className="chinh" onClick={() => chep(chac.ma)}>Chép mã</button><button onClick={() => batCho(cho.id, true)}>Chờ mã khác</button><button onClick={thoi}>Đóng</button></div></>}
-      {!chac && !!cho.xong?.length && <><h2>Có vài số giống mã, hãy chọn</h2><ul className="ds-dong">{cho.xong.map((u, i) => <li key={i}><span><mark className="so"><b>{u.ma}</b></mark> {u.tieu_de || "(không tiêu đề)"} <span className="nhat">từ {u.nguoi_gui}</span></span><button className="nho" aria-label={`Chép ${u.ma}`} onClick={() => chep(u.ma)}>Chép</button></li>)}</ul><div className="hang"><button onClick={() => batCho(cho.id, true)}>Chờ tiếp</button><button onClick={thoi}>Đóng</button></div></>}
+      <span>{cho.kp ? `Mail khôi phục ${so.get(cho.id)?.o.mail_khoi_phuc ?? ""}` : tenCua(so.get(cho.id))}</span>
+      {dangCho && <><h2>Đang chờ mã</h2><p>{cho.kp ? "Trên trang Microsoft, chọn gửi mã về mail khôi phục." : "Bấm gửi mã trên TikTok đi."} {choTam ? "App đang mở trang fviainboxes ở một cửa sổ khác và tự điền tên mail. Cứ để cửa sổ đó mở, có mã là nó tự đóng. Còn" : "App xem cả Hộp thư đến và Thư rác, còn"} <span className="so" aria-hidden="true">{Math.floor(giay / 60)}:{String(giay % 60).padStart(2, "0")}</span>.</p><button onClick={thoi}>Dừng</button></>}
+      {cho.loi && <><h2 className="do">Chưa lấy được mã</h2><p>{cho.loi}</p><div className="hang"><button onClick={() => batCho(cho.id, true, cho.kp)}>Thử lại</button>{coApp && !choTam && <button onClick={ket} disabled={dangNoi}>Kết nối lại mail</button>}<button onClick={thoi}>Đóng</button></div></>}
+      {cho.xong && !cho.xong.length && <><h2>Hết giờ, chưa thấy mã</h2><p>{cho.kp ? "Hãy bấm gửi lại mã trên trang Microsoft rồi chờ tiếp." : "Kiểm lại TikTok có gửi đúng về mail này không."}</p><div className="hang"><button onClick={() => batCho(cho.id, true, cho.kp)}>Chờ tiếp</button><button onClick={thoi}>Đóng</button></div></>}
+      {chac && <><strong>{chac.ma}</strong><p className="nhat">{chac.nguoi_gui}, lúc {new Date(chac.luc).toLocaleTimeString("vi-VN")}</p><div className="hang"><button className="chinh" onClick={() => chep(chac.ma)}>Chép mã</button><button onClick={() => batCho(cho.id, true, cho.kp)}>Chờ mã khác</button><button onClick={thoi}>Đóng</button></div></>}
+      {!chac && !!cho.xong?.length && <><h2>Có vài số giống mã, hãy chọn</h2><ul className="ds-dong">{cho.xong.map((u, i) => <li key={i}><span><mark className="so"><b>{u.ma}</b></mark> {u.tieu_de || "(không tiêu đề)"} <span className="nhat">từ {u.nguoi_gui}</span></span><button className="nho" aria-label={`Chép ${u.ma}`} onClick={() => chep(u.ma)}>Chép</button></li>)}</ul><div className="hang"><button onClick={() => batCho(cho.id, true, cho.kp)}>Chờ tiếp</button><button onClick={thoi}>Đóng</button></div></>}
     </div>}
     {/* Phần đang dùng được đứng trước. */}
     {hien && [phanMoi, ...(coApp || mail.length ? [phanMail] : []), phan2fa]}

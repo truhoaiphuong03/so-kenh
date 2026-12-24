@@ -456,11 +456,13 @@ fn nhap_nhay<R: Runtime>(a: &AppHandle<R>, co: bool) {
 }
 /// Chờ mã tối đa `giay` giây. Token mới xoay vòng chỉ giữ ở máy này; token gốc đã đồng bộ để máy kia dùng.
 #[tauri::command(async)]
-fn cho_ma<R: Runtime>(a: AppHandle<R>, m: State<May>, id: String, giay: u64, khac: bool) -> Kq<Vec<thu::UngVien>> {
+fn cho_ma<R: Runtime>(a: AppHandle<R>, m: State<May>, id: String, giay: u64, khac: bool, kp: Option<bool>) -> Kq<Vec<thu::UngVien>> {
     loi((|| {
         let (mail, luot) = (id, m.luot_cho.fetch_add(1, SeqCst) + 1);
-        // Mail tạm: đọc ngay trên trang của họ.
-        if let Some(dc) = voi_kho(&m, |k| k.doc(&mail, "dia_chi"))?.filter(|d| tam::ten(d).is_some()) {
+        let kp = kp.unwrap_or(false);
+        // Mail tạm: đọc ngay trên trang của họ. `kp` = lấy mã Microsoft gửi về mail khôi phục của mail này.
+        if let Some(dc) = voi_kho(&m, |k| k.doc(&mail, if kp { "mail_khoi_phuc" } else { "dia_chi" }))?.filter(|d| tam::ten(d).is_some()) {
+            let mail = if kp { format!("kp:{mail}") } else { mail };
             // Bấm từ hồ sơ là lượt mới: mã còn trong hộp vẫn hiện lại. "Chờ mã khác" thì bỏ mã đã đưa và mã cũ hơn.
             let da = { let mut g = m.da_tam.lock().unwrap(); if !khac { g.remove(&mail); } g.get(&mail).cloned() };
             let ds = tam::cho(&a, &dc, Instant::now() + Duration::from_secs(giay.min(300)), || m.luot_cho.load(SeqCst) == luot, da.as_ref())?;
@@ -472,6 +474,7 @@ fn cho_ma<R: Runtime>(a: AppHandle<R>, m: State<May>, id: String, giay: u64, kha
             nhap_nhay(&a, !ds.is_empty());
             return Ok(ds);
         }
+        anyhow::ensure!(!kp, "mail khôi phục không phải @fviainboxes.com, app chưa đọc được");
         let khoa = format!("ms:{mail}");
         anyhow::ensure!(voi_kho(&m, |k| k.doc(&mail, "google_id"))?.is_none(), "Gmail được canh sẵn, mã tự hiện ở Lấy mã");
         let (id, goc, rieng) = voi_kho(&m, |k| Ok((k.doc(&mail, "client_id")?.context("thiếu mã ứng dụng")?, k.doc(&mail, "refresh_token")?.context("chưa kết nối")?, k.doc_cuc_bo(&khoa)?)))?;

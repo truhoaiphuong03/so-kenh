@@ -70,7 +70,8 @@ export const lenh = {
   quetMa: (dau: boolean) => goi<{ moi: MaMoi[]; loi: { id: string; chu: string }[]; cu: MaMoi[] | null }>("quet_ma", { dau }),
   timKenh: (username: string) => goi<Kenh>("tim_kenh", { username }),
   ganKenh: (id: string, kenh: Kenh, dien: boolean) => goi<null>("gan_kenh", { id, kenh, dien }),
-  choMa: (id: string, khac: boolean) => goi<UngVien[]>("cho_ma", { id, giay: 300, khac }),
+  /** `kp` = mã gửi về mail khôi phục của mail này. */
+  choMa: (id: string, khac: boolean, kp = false) => goi<UngVien[]>("cho_ma", { id, giay: 300, khac, kp }),
   dungCho: () => goi<void>("dung_cho"),
   kiemCapNhat: () => goi<{ ban: string; noi_dung: string | null } | null>("kiem_cap_nhat"),
   capNhat: () => goi<void>("cap_nhat"),
